@@ -1,0 +1,977 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hoe werkt een neuraal netwerk?</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,400&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* Filmisch, zelfde opzet als oermens-dag. Kleuren: inkt-blauwzwart, amber en cyaan. */
+:root {
+  --ink: #eef1f7;
+  --muted: rgba(238, 241, 247, 0.7);
+  --dim: rgba(238, 241, 247, 0.42);
+  --amber: #ffb547;
+  --panel: rgba(8, 10, 18, 0.55);
+  --line: rgba(238, 241, 247, 0.14);
+  --display: 'Fraunces', Georgia, serif;
+  --sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, Consolas, monospace;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: #06070c; color: var(--ink); font-family: var(--sans); overflow: hidden; }
+
+#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: pointer; }
+#vignette { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.55) 100%); }
+#fade { position: fixed; inset: 0; background: #000; pointer-events: none; opacity: 1; }
+
+.overlay { z-index: 3; pointer-events: none; transition: opacity 0.4s; }
+body.clean .overlay { opacity: 0 !important; }
+
+#kop { position: fixed; top: 20px; left: 24px; }
+.eyebrow { font: 600 11px/1 var(--sans); letter-spacing: 0.14em; text-transform: uppercase; color: var(--amber); }
+.naam { margin-top: 6px; font: 400 18px/1.1 var(--display); }
+
+#klok { position: fixed; top: 16px; right: 24px; display: grid; justify-items: end; gap: 4px; }
+#year { font: 500 clamp(24px, 3.4vw, 38px)/1 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+#scene-no { font: 500 11px/1 var(--mono); letter-spacing: 0.12em; color: var(--muted); text-transform: uppercase; }
+
+#lower { position: fixed; left: clamp(16px, 4vw, 56px); bottom: 92px; width: min(480px, calc(100vw - 32px)); }
+#lower::before { content: ''; display: block; height: 2px; width: 0; margin-bottom: 14px; background: var(--amber); transition: width 0.8s var(--ease); }
+#lower.show::before { width: 56px; }
+#lower > * { opacity: 0; transform: translateY(12px); transition: opacity 0.6s, transform 0.7s var(--ease); }
+#lower.show > * { opacity: 1; transform: none; }
+#lower.show #lower-title { transition-delay: 0.1s; }
+#lower.show #lower-txt { transition-delay: 0.25s; }
+#lower.show #lower-fact { transition-delay: 0.45s; }
+#lower-idx { display: block; margin-bottom: 8px; font: 500 11px/1 var(--mono); letter-spacing: 0.2em; color: var(--amber); }
+#lower-title { font: 400 clamp(30px, 4.4vw, 52px)/1.02 var(--display); text-wrap: balance; text-shadow: 0 2px 24px rgba(0, 0, 0, 0.6); }
+#lower-txt { margin-top: 12px; font: 400 clamp(14px, 1.35vw, 17px)/1.5 var(--sans); text-shadow: 0 1px 14px rgba(0, 0, 0, 0.9); max-width: 46ch; }
+#lower-fact {
+  margin-top: 12px; padding: 9px 12px; font: 400 13px/1.45 var(--sans); color: var(--muted);
+  background: var(--panel); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  border-left: 2px solid var(--amber); max-width: 52ch;
+}
+#lower-fact b { color: var(--ink); font-weight: 600; }
+
+#controls {
+  position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
+  width: min(800px, calc(100vw - 32px));
+  display: flex; align-items: center; gap: 6px; padding: 6px 12px 6px 6px;
+  background: rgba(8, 10, 18, 0.65); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--line); border-radius: 12px; z-index: 5; transition: opacity 0.5s;
+}
+body.idle #controls, body.idle #hint { opacity: 0; }
+body.idle { cursor: none; }
+#controls > button { flex: none; width: 34px; height: 34px; border: 0; border-radius: 8px; background: none; color: var(--ink); display: grid; place-items: center; cursor: pointer; }
+#controls > button:hover { background: rgba(255, 255, 255, 0.08); }
+button:focus-visible { outline: 2px solid var(--amber); outline-offset: 1px; }
+button svg { width: 16px; height: 16px; fill: currentColor; }
+#play .i-play { display: none; }
+#play.paused .i-play { display: block; }
+#play.paused .i-pause { display: none; }
+
+#timeline { flex: 1; min-width: 0; display: flex; gap: 3px; height: 26px; align-items: center; margin-left: 6px; }
+.seg { position: relative; min-width: 0; height: 26px; border: 0; background: none; cursor: pointer; }
+.seg::before { content: ''; position: absolute; left: 0; right: 0; top: 11px; height: 4px; background: rgba(255, 255, 255, 0.18); border-radius: 2px; transition: top 0.2s, height 0.2s; }
+#timeline:hover .seg::before { top: 9.5px; height: 7px; }
+.seg i { position: absolute; left: 0; top: 11px; height: 4px; width: 0; background: var(--ink); border-radius: 2px; transition: top 0.2s, height 0.2s; }
+#timeline:hover .seg i { top: 9.5px; height: 7px; }
+.seg.cur i { background: var(--amber); }
+.seg span {
+  position: absolute; bottom: 28px; left: 50%; transform: translateX(-50%);
+  padding: 4px 7px; border-radius: 4px; background: rgba(0, 0, 0, 0.8); color: var(--ink);
+  font: 500 10px/1 var(--mono); letter-spacing: 0.08em; white-space: nowrap;
+  opacity: 0; pointer-events: none; transition: opacity 0.2s;
+}
+.seg:hover span, .seg:focus-visible span { opacity: 1; }
+#time { flex: none; min-width: 84px; text-align: right; font: 500 11px/1 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+
+#hint { position: fixed; right: 24px; bottom: 74px; z-index: 4; font: 400 11px/1.4 var(--mono); letter-spacing: 0.04em; color: var(--dim); pointer-events: none; transition: opacity 0.5s; }
+
+@media (max-width: 760px) {
+  #hint, #time, #lower-fact { display: none; }
+  #lower { bottom: 66px; }
+  #lower-title { font-size: 28px; }
+  #lower-txt { font-size: 14px; margin-top: 8px; }
+  #kop { left: 16px; top: 14px; }
+  #klok { right: 16px; top: 12px; }
+  .naam { font-size: 15px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #lower > *, #lower::before { transition-duration: 0.01s !important; }
+}
+
+</style>
+</head>
+<body>
+
+<canvas id="scene" aria-label="Animatie die uitlegt hoe een neuraal netwerk een handgeschreven cijfer herkent"></canvas>
+<div id="vignette"></div>
+<div id="fade"></div>
+
+<header id="kop" class="overlay">
+  <p class="eyebrow">Beeldherkenning · een handgeschreven cijfer in 11 stappen</p>
+  <p class="naam">Hoe werkt een neuraal netwerk?</p>
+</header>
+
+<div id="klok" class="overlay">
+  <span id="year">DOEL</span>
+  <span id="scene-no">stap 1 van 11</span>
+</div>
+
+<section id="lower" class="overlay" aria-live="polite">
+  <span id="lower-idx">01 / 11</span>
+  <h2 id="lower-title"></h2>
+  <p id="lower-txt"></p>
+  <p id="lower-fact"></p>
+</section>
+
+<div id="controls">
+  <button id="prev" type="button" aria-label="Vorige stap">
+    <svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>
+  </button>
+  <button id="play" type="button" aria-label="Pauzeren">
+    <svg class="i-pause" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
+    <svg class="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15L19.5 12z"/></svg>
+  </button>
+  <button id="next" type="button" aria-label="Volgende stap">
+    <svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg>
+  </button>
+  <div id="timeline"></div>
+  <span id="time">0:00 / 0:00</span>
+</div>
+
+<div id="hint">klik pauzeert · spatie pauzeert · ← → stappen · H verbergt de tekst</div>
+
+<script>
+'use strict';
+const C = { amber: '#ffb547', cyan: '#63d4ff', green: '#5ee39a', red: '#ff4d5e', ink: '#eef1f7', yellow: '#ffd54a', violet: '#b9a2ff', grey: '#8b93a8' };
+const F = { serif: '"Fraunces", Georgia, serif', sans: '"Inter", system-ui, sans-serif', mono: '"IBM Plex Mono", Consolas, monospace' };
+
+const clamp01 = x => (x < 0 ? 0 : x > 1 ? 1 : x);
+const lerp = (a, b, t) => a + (b - a) * t;
+const P = (t, a, b) => clamp01((t - a) / (b - a));
+const eio = x => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+const eo = x => 1 - Math.pow(1 - x, 3);
+const back = x => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+function rgba(hex, a) { const n = parseInt(hex.slice(1), 16); return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')'; }
+
+function font(ctx, size, f, w, st) { ctx.font = (st || '') + ' ' + (w || 400) + ' ' + size + 'px ' + (f || F.sans); }
+function txt(ctx, s, x, y, o) {
+  o = o || {};
+  ctx.save();
+  ctx.globalAlpha *= o.a === undefined ? 1 : o.a;
+  font(ctx, o.size || 20, o.font, o.w, o.st);
+  ctx.fillStyle = o.c || C.ink;
+  ctx.textAlign = o.al || 'center';
+  ctx.textBaseline = o.bl || 'middle';
+  if (o.glow) { ctx.shadowColor = o.glow; ctx.shadowBlur = o.gb || 16; }
+  ctx.fillText(s, x, y);
+  ctx.restore();
+}
+function rr(ctx, x, y, w, h, r) {
+  r = Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+function dot(ctx, x, y, r, c, a, glow) {
+  ctx.save(); ctx.globalAlpha *= a === undefined ? 1 : a; ctx.fillStyle = c;
+  if (glow) { ctx.shadowColor = c; ctx.shadowBlur = glow; }
+  ctx.beginPath(); ctx.arc(x, y, Math.max(0, r), 0, 6.2832); ctx.fill(); ctx.restore();
+}
+function qpt(x0, y0, cx, cy, x1, y1, s) { const u = 1 - s; return [u * u * x0 + 2 * u * s * cx + s * s * x1, u * u * y0 + 2 * u * s * cy + s * s * y1]; }
+
+// meerdere regels tekst onder elkaar
+function lines(ctx, arr, x, y, lh, o) { arr.forEach((l, i) => txt(ctx, l, x, y + i * lh, o)); }
+// rij staafjes (een "vector"): x = linkerrand, y = grondlijn
+function bars(ctx, x, y, vals, o) {
+  o = o || {};
+  const w = o.w || 10, gap = o.gap === undefined ? 4 : o.gap, h = o.h || 50, g = o.g === undefined ? 1 : o.g;
+  ctx.save(); ctx.globalAlpha *= o.a === undefined ? 1 : o.a;
+  if (o.glow) { ctx.shadowColor = o.glow; ctx.shadowBlur = 12; }
+  vals.forEach((v, i) => {
+    ctx.fillStyle = Array.isArray(o.c) ? o.c[i] : (o.c || C.amber);
+    const bh = Math.max(1.5, v * h * g);
+    rr(ctx, x + i * (w + gap), y - bh, w, bh, 2); ctx.fill();
+  });
+  ctx.restore();
+  return vals.length * (w + gap) - gap;
+}
+// blokje met woord
+function chip(ctx, s, cx, cy, o) {
+  o = o || {};
+  const fs = o.size || 20, col = o.c || C.cyan;
+  font(ctx, fs, o.font || F.serif);
+  const w = o.w || ctx.measureText(s).width + (o.pad === undefined ? 18 : o.pad), h = o.h || fs * 1.7;
+  ctx.save(); ctx.globalAlpha *= o.a === undefined ? 1 : o.a;
+  if (o.glow) { ctx.shadowColor = col; ctx.shadowBlur = o.glow; }
+  rr(ctx, cx - w / 2, cy - h / 2, w, h, o.r || 8);
+  ctx.fillStyle = rgba(col, o.fa === undefined ? 0.14 : o.fa); ctx.fill();
+  ctx.strokeStyle = rgba(col, o.sa === undefined ? 0.75 : o.sa); ctx.lineWidth = 1.3; ctx.stroke();
+  ctx.restore();
+  txt(ctx, s, cx, cy + 1, { size: fs, font: o.font || F.serif, c: o.tc || C.ink, a: o.a });
+  return w;
+}
+// posities van een rij blokjes, gecentreerd rond x = 0
+function rowX(ctx, labels, fs, pad, gap, f) {
+  font(ctx, fs, f || F.serif);
+  const ws = labels.map(l => ctx.measureText(l).width + pad);
+  const tot = ws.reduce((a, b) => a + b, 0) + gap * (labels.length - 1);
+  let x = -tot / 2; const cx = [];
+  ws.forEach(w => { cx.push(x + w / 2); x += w + gap; });
+  return { cx, ws, tot };
+}
+function arrow(ctx, x0, y0, x1, y1, c, a) {
+  const an = Math.atan2(y1 - y0, x1 - x0);
+  ctx.save(); ctx.globalAlpha *= a === undefined ? 1 : a; ctx.strokeStyle = c; ctx.fillStyle = c; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x1 - 9 * Math.cos(an - 0.45), y1 - 9 * Math.sin(an - 0.45));
+  ctx.lineTo(x1 - 9 * Math.cos(an + 0.45), y1 - 9 * Math.sin(an + 0.45)); ctx.closePath(); ctx.fill(); ctx.restore();
+}
+
+/* ---- model: een netwerk van 64 pixels naar 16 neuronen naar 10 cijfers, echt getraind bij het laden ---- */
+const NSEED = 1, LR_DEMO = 0.2, LR_TRAIN = 0.5, NIN = 64, NH = 16, NO = 10;
+const EP = [0, 2, 5, 10, 20, 40, 80, 160, 300];
+const GLYPH = [
+  ['..####..', '.##..##.', '##....##', '##....##', '##....##', '##....##', '.##..##.', '..####..'],
+  ['...##...', '..###...', '...##...', '...##...', '...##...', '...##...', '...##...', '.######.'],
+  ['..####..', '.##..##.', '.....##.', '....##..', '...##...', '..##....', '.##.....', '.######.'],
+  ['.#####..', '......##', '......##', '..####..', '......##', '......##', '......##', '.#####..'],
+  ['....##..', '...###..', '..####..', '.##.##..', '##..##..', '########', '....##..', '....##..'],
+  ['.######.', '.##.....', '.##.....', '.#####..', '......##', '......##', '.##..##.', '..####..'],
+  ['..####..', '.##.....', '##......', '######..', '##...##.', '##...##.', '.##..##.', '..####..'],
+  ['.#######', '......##', '.....##.', '....##..', '...##...', '...##...', '..##....', '..##....'],
+  ['..####..', '.##..##.', '.##..##.', '..####..', '.##..##.', '##....##', '.##..##.', '..####..'],
+  ['..####..', '.##..##.', '.##..##.', '..#####.', '......##', '......##', '.##..##.', '..####..'],
+].map(rows => rows.flatMap(r => [...r].map(c => (c === '#' ? 1 : 0))));
+
+// handgeschreven 7's als lijnstukken in een eenheidsvierkant
+const PEN = {
+  main: [[[0.22, 0.2], [0.78, 0.22], [0.42, 0.86]]],
+  v1: [[[0.2, 0.25], [0.75, 0.18], [0.5, 0.85]], [[0.35, 0.55], [0.65, 0.52]]],
+  v2: [[[0.3, 0.2], [0.85, 0.2], [0.6, 0.55], [0.45, 0.88]]],
+  v3: [[[0.18, 0.18], [0.8, 0.24], [0.3, 0.88]]],
+  test: [[[0.25, 0.22], [0.8, 0.2], [0.38, 0.88]], [[0.38, 0.55], [0.62, 0.53]]],
+};
+function distSeg(px, py, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+  let t = l2 ? ((px - a[0]) * dx + (py - a[1]) * dy) / l2 : 0; t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (a[0] + t * dx), py - (a[1] + t * dy));
+}
+function raster(strokes) {
+  const out = [];
+  for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) {
+    const px = (j + 0.5) / 8, py = (i + 0.5) / 8; let d = 9;
+    strokes.forEach(s => { for (let k = 0; k < s.length - 1; k++) d = Math.min(d, distSeg(px, py, s[k], s[k + 1])); });
+    out.push(Math.max(0, Math.min(1, (0.125 - d) / 0.07)));
+  }
+  return out;
+}
+function augment(v, r) {
+  const dx = Math.floor(r() * 3) - 1, dy = Math.floor(r() * 3) - 1, o = new Array(64).fill(0);
+  for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { const si = i - dy, sj = j - dx; if (si >= 0 && si < 8 && sj >= 0 && sj < 8) o[i * 8 + j] = v[si * 8 + sj]; }
+  return o.map((x, k) => {
+    const i = Math.floor(k / 8), j = k % 8; let s = 0, n = 0;
+    [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([a, b]) => { const ii = i + a, jj = j + b; if (ii >= 0 && ii < 8 && jj >= 0 && jj < 8) { s += o[ii * 8 + jj]; n++; } });
+    let y = 0.7 * x + 0.3 * s / n + (r() - 0.5) * 0.3;
+    if (r() < 0.03) y = 1 - y;
+    return Math.max(0, Math.min(1, y));
+  });
+}
+function mkNet(seed) {
+  const r = rng(seed), g = s => (r() + r() + r() - 1.5) * s;
+  return { W1: Array.from({ length: NH }, () => Array.from({ length: NIN }, () => g(0.45))), b1: Array(NH).fill(0), W2: Array.from({ length: NO }, () => Array.from({ length: NH }, () => g(0.9))), b2: Array(NO).fill(0) };
+}
+const cp = n => JSON.parse(JSON.stringify(n));
+function fwd(n, x) {
+  const z1 = n.W1.map((w, i) => { let s = n.b1[i]; for (let j = 0; j < NIN; j++) s += w[j] * x[j]; return s; });
+  const h = z1.map(v => Math.max(0, v));
+  const z2 = n.W2.map((w, k) => { let s = n.b2[k]; for (let i = 0; i < NH; i++) s += w[i] * h[i]; return s; });
+  const m = Math.max(...z2), e = z2.map(v => Math.exp(v - m)), sum = e.reduce((a, b) => a + b, 0);
+  return { x, z1, h, z2, p: e.map(v => v / sum) };
+}
+function grad(n, x, y) {
+  const f = fwd(n, x), dz2 = f.p.map((v, k) => v - (k === y ? 1 : 0));
+  const dW2 = dz2.map(d => f.h.map(v => d * v));
+  const dh = f.h.map((_, i) => dz2.reduce((s, d, k) => s + d * n.W2[k][i], 0));
+  const dz1 = dh.map((d, i) => (f.z1[i] > 0 ? d : 0));
+  return { f, dz2, dW2, dh, dz1, dW1: dz1.map(d => x.map(v => d * v)), loss: -Math.log(f.p[y] + 1e-9) };
+}
+function stepNet(n, batch, lr) {
+  const a = { W1: n.W1.map(w => w.map(() => 0)), b1: Array(NH).fill(0), W2: n.W2.map(w => w.map(() => 0)), b2: Array(NO).fill(0) };
+  let L = 0, ok = 0;
+  batch.forEach(([x, y]) => {
+    const g = grad(n, x, y); L += g.loss; if (g.f.p.indexOf(Math.max(...g.f.p)) === y) ok++;
+    for (let i = 0; i < NH; i++) { a.b1[i] += g.dz1[i]; for (let j = 0; j < NIN; j++) a.W1[i][j] += g.dW1[i][j]; }
+    for (let k = 0; k < NO; k++) { a.b2[k] += g.dz2[k]; for (let i = 0; i < NH; i++) a.W2[k][i] += g.dW2[k][i]; }
+  });
+  const k = lr / batch.length;
+  for (let i = 0; i < NH; i++) { n.b1[i] -= k * a.b1[i]; for (let j = 0; j < NIN; j++) n.W1[i][j] -= k * a.W1[i][j]; }
+  for (let q = 0; q < NO; q++) { n.b2[q] -= k * a.b2[q]; for (let i = 0; i < NH; i++) n.W2[q][i] -= k * a.W2[q][i]; }
+  return { loss: L / batch.length, acc: ok / batch.length };
+}
+const DATA = (() => { const r = rng(5), d = []; for (let s = 0; s < 24; s++) for (let c = 0; c < 10; c++) d.push([augment(GLYPH[c].slice(), r), c]); return d; })();
+const TRAIN = (() => {
+  const n = mkNet(NSEED), snaps = [], lh = [], ah = [], E = EP[EP.length - 1];
+  for (let e = 0; e <= E; e++) {
+    if (EP.includes(e)) snaps.push({ e, net: cp(n) });
+    const st = stepNet(n, DATA, e < E ? LR_TRAIN : 0); lh.push(st.loss); ah.push(st.acc);
+  }
+  return { snaps, lh, ah, final: n };
+})();
+
+
+/* =============================================================================
+   Scènes: elf stappen over een neuraal netwerk dat een handgeschreven cijfer herkent.
+   Rode draad: een getekende 7 van 8 bij 8 pixels. Alle getallen zijn echt uitgerekend
+   door het netwerk hierboven (64 pixels, 16 neuronen, 10 uitkomsten).
+   Podium-eenheden: (0,0) is het midden, ±300 breed.
+   ============================================================================= */
+const EXV = raster(PEN.main), TESTV = raster(PEN.test);
+const N0 = TRAIN.snaps[0].net, F0 = fwd(N0, EXV), G0 = grad(N0, EXV, 7);
+const N1 = cp(N0); stepNet(N1, [[EXV, 7]], LR_DEMO);
+const F1 = fwd(N1, EXV);
+const NF = TRAIN.final, FT = fwd(NF, TESTV);
+const argmax = a => a.indexOf(Math.max(...a));
+let FOC = 0; G0.dz1.forEach((v, i) => { if (Math.abs(v) > Math.abs(G0.dz1[FOC])) FOC = i; });
+const fnum = (v, d) => { d = d === undefined ? 2 : d; const s = Math.abs(v).toFixed(d).replace('.', ','); return (v < 0 && Number(Math.abs(v).toFixed(d)) !== 0 ? '−' : '') + s; };
+const pc = p => (p < 0.005 ? '<1%' : Math.round(p * 100) + '%');
+const GX = -285, GY = -56, GC = 14, HX = -60, OX = 95;
+const hy = i => -165 + i * 22, oy = k => -135 + k * 30;
+const rep = (t, a, per) => (((t - a) / per) % 1 + 1) % 1;
+const dim = (a, k) => (Array.isArray(a) ? a[k] : a);
+
+// 8 bij 8 cellen. mode: 'gray' (pixels), 'div' (gewichten, blauw plus en rood min), 'amber' (gradiënt)
+function grid(ctx, x0, y0, cs, vals, o) {
+  o = o || {};
+  const a = o.a === undefined ? 1 : o.a;
+  ctx.save();
+  for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) {
+    const k = i * 8 + j, al = (o.cell ? o.cell(k) : 1) * a;
+    if (al <= 0.01) continue;
+    const v = vals[k]; let col = C.ink, fa = v;
+    if (o.mode === 'div') { col = v >= 0 ? C.cyan : C.red; fa = Math.min(1, Math.abs(v) / (o.k || 1)); }
+    else if (o.mode === 'amber') { col = C.amber; fa = Math.min(1, Math.abs(v) / (o.k || 1)); }
+    ctx.globalAlpha = al; ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(x0 + j * cs, y0 + i * cs, cs - 1, cs - 1);
+    ctx.fillStyle = rgba(col, Math.min(1, fa) * 0.95); ctx.fillRect(x0 + j * cs, y0 + i * cs, cs - 1, cs - 1);
+    if (o.nums) { const s = o.nums(k); if (s) txt(ctx, s, x0 + j * cs + cs / 2 - 0.5, y0 + i * cs + cs / 2, { size: o.ns || 8, font: F.mono, c: fa > 0.55 && o.mode !== 'div' ? '#0a0c14' : C.ink, a: al * (o.na === undefined ? 1 : o.na) }); }
+  }
+  ctx.restore();
+}
+function penPath(ctx, strokes, x0, y0, s, prog, col, lw) {
+  const segs = []; let tot = 0;
+  strokes.forEach(st => { for (let k = 0; k < st.length - 1; k++) { const l = Math.hypot(st[k + 1][0] - st[k][0], st[k + 1][1] - st[k][1]); segs.push([st[k], st[k + 1], l]); tot += l; } });
+  let left = prog * tot;
+  ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = col || C.ink; ctx.lineWidth = lw || s * 0.085;
+  segs.forEach(([a, b, l]) => {
+    if (left <= 0) return;
+    const f = Math.min(1, left / l); left -= l;
+    ctx.beginPath(); ctx.moveTo(x0 + a[0] * s, y0 + a[1] * s); ctx.lineTo(x0 + (a[0] + (b[0] - a[0]) * f) * s, y0 + (a[1] + (b[1] - a[1]) * f) * s); ctx.stroke();
+  });
+  ctx.restore();
+}
+function frameBox(ctx, x0, y0, s, a, col) {
+  ctx.save(); ctx.globalAlpha = a; rr(ctx, x0, y0, s, s, 8); ctx.fillStyle = 'rgba(255,255,255,0.035)'; ctx.fill();
+  ctx.strokeStyle = col || 'rgba(238,241,247,0.22)'; ctx.lineWidth = 1.2; ctx.stroke(); ctx.restore();
+}
+function pulse(ctx, a, b, s, col, al) {
+  if (s <= 0 || s >= 1) return;
+  const e = eio(s);
+  dot(ctx, lerp(a[0], b[0], e), lerp(a[1], b[1], e), 3.4, col, (al === undefined ? 1 : al) * Math.sin(s * 3.14159), 10);
+}
+function titles(ctx, a, s1, s2, s3) {
+  txt(ctx, s1 || 'PIXELS · 64', GX + 56, -190, { size: 11, font: F.mono, c: C.amber, a: dim(a, 0) * 0.85 });
+  txt(ctx, s2 || 'VERBORGEN · 16', HX, -190, { size: 11, font: F.mono, c: C.amber, a: dim(a, 1) * 0.85 });
+  txt(ctx, s3 || 'UITKOMST · 10', OX + 80, -190, { size: 11, font: F.mono, c: C.amber, a: dim(a, 2) * 0.85 });
+}
+// het hele netwerk in één tekening. Zie de opties in de scènes.
+function drawNetFrame(ctx, net, o) {
+  const d = (k, v) => (o[k] === undefined ? v : o[k]);
+  if (d('ag', 1) > 0) grid(ctx, GX, GY, GC, o.gv || EXV, { mode: o.gmode, a: d('ag', 1), k: o.gk, cell: o.gcell });
+  const gb = d('gb', 1), ab = d('ab', 1), ge = d('ge', 1), ae = d('ae', 1);
+  ctx.save(); ctx.lineCap = 'round';
+  if (ab > 0) for (let i = 0; i < NH; i++) {
+    const x1 = GX + 8 * GC, y1 = GY + 111 * i / 15, x2 = HX, y2 = hy(i);
+    ctx.globalAlpha = ab * (o.bg && o.bg[i] > 0.01 ? 0.3 + 0.7 * o.bg[i] : 1);
+    ctx.strokeStyle = o.bg && o.bg[i] > 0.01 ? rgba(C.amber, 0.9) : 'rgba(238,241,247,0.13)'; ctx.lineWidth = o.bg && o.bg[i] > 0.01 ? 1 + 2.5 * o.bg[i] : 0.9;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(lerp(x1, x2, gb), lerp(y1, y2, gb)); ctx.stroke();
+  }
+  if (ae > 0) for (let i = 0; i < NH; i++) for (let k = 0; k < NO; k++) {
+    const w = net.W2[k][i], m = Math.min(1, Math.abs(w) / 1.4), gl = o.go ? o.go[k][i] : 0;
+    const x1 = HX, y1 = hy(i), x2 = OX, y2 = oy(k);
+    if (gl > 0.02) { ctx.save(); ctx.globalAlpha = ae * gl; ctx.strokeStyle = C.amber; ctx.lineWidth = 1.5 + 5 * gl; ctx.shadowColor = C.amber; ctx.shadowBlur = 8; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(lerp(x1, x2, ge), lerp(y1, y2, ge)); ctx.stroke(); ctx.restore(); }
+    ctx.globalAlpha = ae * (0.08 + 0.55 * m) * (o.hdim && o.hdim[i] ? 0.35 : 1); ctx.strokeStyle = w >= 0 ? C.cyan : C.red; ctx.lineWidth = 0.4 + 1.5 * m;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(lerp(x1, x2, ge), lerp(y1, y2, ge)); ctx.stroke();
+  }
+  ctx.restore();
+  const hmax = o.hv ? Math.max(0.001, ...o.hv) : 1;
+  for (let i = 0; i < NH; i++) {
+    const a = dim(d('ah', 1), i); if (a <= 0.01) continue;
+    const off = o.hoff && o.hoff[i], v = o.hv ? o.hv[i] / hmax : 0, gl = o.hg ? o.hg[i] : 0;
+    ctx.save(); ctx.globalAlpha = a; ctx.beginPath(); ctx.arc(HX, hy(i), 8.5 * back(clamp01(a)), 0, 6.2832);
+    if (gl > 0.02) { ctx.shadowColor = C.amber; ctx.shadowBlur = 16 * gl; }
+    ctx.fillStyle = off ? 'rgba(139,147,168,0.1)' : rgba(gl > 0.02 ? C.amber : C.violet, 0.15 + 0.75 * Math.max(v, gl)); ctx.fill();
+    ctx.strokeStyle = off ? rgba(C.grey, 0.7) : (gl > 0.02 ? C.amber : C.violet); ctx.lineWidth = i === d('sel', -1) ? 3 : 1.4; ctx.stroke(); ctx.restore();
+  }
+  for (let k = 0; k < NO; k++) {
+    const a = dim(d('ao', 1), k); if (a <= 0.01) continue;
+    const p = o.ov ? o.ov[k] : 0, gl = o.og ? o.og[k] : 0, hl = o.ohl === k;
+    ctx.save(); ctx.globalAlpha = a; ctx.beginPath(); ctx.arc(OX, oy(k), 11.5 * back(clamp01(a)), 0, 6.2832);
+    if (hl || gl > 0.02) { ctx.shadowColor = o.hlc || C.amber; ctx.shadowBlur = 16; }
+    ctx.fillStyle = rgba(gl > 0.02 ? C.amber : (o.hlc && hl ? o.hlc : C.amber), 0.12 + 0.7 * Math.max(p, gl)); ctx.fill();
+    ctx.strokeStyle = hl && o.hlc ? o.hlc : C.amber; ctx.lineWidth = hl ? 2.6 : 1.3; ctx.stroke(); ctx.restore();
+    txt(ctx, String(k), OX, oy(k) + 1, { size: 12, font: F.mono, a });
+  }
+  if (o.pv) for (let k = 0; k < NO; k++) {
+    const g = d('gp', 1), len = o.pv[k] * 150 * g, a = dim(d('ao', 1), k);
+    ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = o.ohl === k ? (o.hlc || C.amber) : rgba(C.amber, 0.55); rr(ctx, OX + 24, oy(k) - 7, Math.max(len, 1.5), 14, 3); ctx.fill(); ctx.restore();
+    txt(ctx, pc(o.pv[k]), OX + 24 + len + 7, oy(k), { size: 12, font: F.mono, al: 'left', a: a * g, c: o.ohl === k ? (o.hlc || C.amber) : C.ink });
+  }
+  if (o.sv) for (let k = 0; k < NO; k++) txt(ctx, fnum(o.sv[k]), OX + 26, oy(k), { size: 12, font: F.mono, al: 'left', a: dim(d('as', 1), k) * 0.85, c: o.sv[k] >= 0 ? C.cyan : C.red });
+}
+function pulsesOut(ctx, net, s, col, rev, minW) {
+  for (let i = 0; i < NH; i++) for (let k = 0; k < NO; k++) {
+    if (Math.abs(net.W2[k][i]) < (minW || 0.7)) continue;
+    const q = s - ((i * 7 + k * 3) % 9) * 0.035, a = [HX, hy(i)], b = [OX, oy(k)];
+    pulse(ctx, rev ? b : a, rev ? a : b, q / 0.7, col, 0.9);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   1. Doel
+   -------------------------------------------------------------------------- */
+function sceneDoel() {
+  const VAR = [PEN.main, PEN.v1, PEN.v2, PEN.v3];
+  return {
+    dur: 13, year: 'DOEL',
+    title: 'Welk cijfer is dit?',
+    txt: 'Jij ziet meteen een 7. Een computer ziet alleen een raster van stipjes. Hoe leer je een machine een handgeschreven cijfer te herkennen?',
+    fact: 'Beeldherkenning: een computer laten zien wat er op een plaatje staat. Postsorteermachines lezen zo al decennia postcodes.',
+    draw(ctx, t) {
+      const mv = eio(P(t, 5.4, 6.6));
+      const s = lerp(190, 110, mv), x0 = lerp(-95, -285, mv), y0 = lerp(-115, -60, mv);
+      frameBox(ctx, x0, y0, s, P(t, 0.2, 0.8));
+      penPath(ctx, PEN.main, x0, y0, s, eio(P(t, 0.8, 3.4)));
+      const q = P(t, 3.6, 4.4) * (1 - P(t, 5.0, 5.6));
+      txt(ctx, 'Welk cijfer is dit?', 0, -150, { size: 24, font: F.serif, a: q });
+      txt(ctx, '?', 150, -20, { size: 90 * back(P(t, 3.6, 4.4)), font: F.serif, c: C.amber, a: q, glow: C.amber, gb: 24 });
+      VAR.slice(1).forEach((v, i) => {
+        const at = 6.6 + i * 0.7, a = P(t, at, at + 0.5), xx = -150 + i * 140;
+        frameBox(ctx, xx, -60, 110, a);
+        penPath(ctx, v, xx, -60, 110, eio(P(t, at + 0.3, at + 1.6)));
+      });
+      txt(ctx, 'Allemaal een 7, steeds anders geschreven.', 0, 85, { size: 18, font: F.serif, st: 'italic', a: P(t, 9.4, 10.4) });
+      lines(ctx, ['Regels bedenken voor elk handschrift lukt niet.', 'Laat het netwerk leren van voorbeelden.'], 0, 135, 26, { size: 17, font: F.serif, c: C.amber, a: P(t, 10.8, 11.8) });
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   2. Plaatje wordt getallen
+   -------------------------------------------------------------------------- */
+function scenePixels() {
+  return {
+    dur: 14, year: 'PIXELS',
+    title: 'Een plaatje wordt getallen',
+    txt: 'Het plaatje wordt in een raster van 8 bij 8 vakjes verdeeld. Elk vakje krijgt een getal: 0 is zwart, 1 is wit. Samen zijn dat 64 getallen.',
+    fact: 'Pixel: een vakje van een plaatje. Echte cijferplaatjes (MNIST) zijn 28 bij 28 pixels, dus 784 getallen per cijfer.',
+    draw(ctx, t) {
+      const fx = -290, fy = -105, fs = 150;
+      frameBox(ctx, fx, fy, fs, P(t, 0.2, 0.8));
+      penPath(ctx, PEN.main, fx, fy, fs, eio(P(t, 0.6, 2.4)));
+      txt(ctx, 'HANDSCHRIFT', fx + fs / 2, fy - 16, { size: 11, font: F.mono, c: C.amber, a: P(t, 0.4, 1.0) * 0.85 });
+      const ga = P(t, 2.8, 3.8);
+      if (ga > 0) {
+        ctx.save(); ctx.globalAlpha = ga * 0.55; ctx.strokeStyle = C.cyan; ctx.lineWidth = 0.8;
+        for (let i = 1; i < 8; i++) { const p = i * fs / 8; ctx.beginPath(); ctx.moveTo(fx + p, fy); ctx.lineTo(fx + p, fy + fs); ctx.moveTo(fx, fy + p); ctx.lineTo(fx + fs, fy + p); ctx.stroke(); }
+        ctx.restore();
+      }
+      const gx = -85, gy = -105, cs = 18;
+      arrow(ctx, fx + fs + 8, fy + fs / 2, gx - 12, fy + fs / 2, C.ink, P(t, 4.0, 4.6) * 0.6);
+      txt(ctx, 'PIXELS', gx + 72, fy - 16, { size: 11, font: F.mono, c: C.amber, a: P(t, 4.0, 4.8) * 0.85 });
+      grid(ctx, gx, gy, cs, EXV, { cell: k => P(t, 4.2 + Math.floor(k / 8) * 0.28, 4.7 + Math.floor(k / 8) * 0.28),
+        nums: k => (EXV[k] < 0.05 ? '0' : fnum(EXV[k], 1)), ns: 8.5, na: P(t, 7.0, 8.0) });
+      txt(ctx, '0 = zwart, 1 = wit', gx + 72, gy + 8 * cs + 14, { size: 13, font: F.serif, st: 'italic', a: P(t, 7.4, 8.4) * 0.8 });
+      // plat slaan
+      const fa = P(t, 8.6, 9.4);
+      txt(ctx, 'DE 64 GETALLEN ACHTER ELKAAR', 0, 108, { size: 11, font: F.mono, c: C.amber, a: fa * 0.85 });
+      for (let k = 0; k < 64; k++) {
+        const at = 8.8 + k * 0.045, g = eo(P(t, at, at + 0.5));
+        bars(ctx, -256 + k * 8, 172, [Math.max(EXV[k], 0.04)], { w: 6, gap: 0, h: 46, g, c: EXV[k] > 0.5 ? C.ink : C.grey, a: 0.95 });
+      }
+      txt(ctx, 'Dit rijtje is alles wat het netwerk van het plaatje ziet.', 0, 197, { size: 15, font: F.serif, st: 'italic', a: P(t, 12.0, 13.0) });
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   3. Netwerk
+   -------------------------------------------------------------------------- */
+function sceneNetwerk() {
+  return {
+    dur: 13, year: 'NETWERK',
+    title: 'Drie lagen neuronen',
+    txt: 'Links de 64 pixels. In het midden 16 neuronen die elk iets anders zoeken. Rechts 10 uitkomsten, voor elk cijfer van 0 tot 9 één.',
+    fact: 'Parameter: een instelbaar getal. Dit netwerk heeft er 1.210 (64×16 + 16×10 gewichten plus biases). GPT-3 heeft er 175 miljard.',
+    draw(ctx, t) {
+      const ag = P(t, 0.3, 1.1), ab = P(t, 2.4, 3.4), ah = []; for (let i = 0; i < NH; i++) ah.push(P(t, 3.0 + i * 0.07, 3.6 + i * 0.07));
+      const ae = P(t, 5.2, 6.6), ao = []; for (let k = 0; k < NO; k++) ao.push(P(t, 6.2 + k * 0.1, 6.8 + k * 0.1));
+      drawNetFrame(ctx, N0, { ag, gb: eo(ab), ab: ab * 0.9, ah, ge: eo(ae), ae, ao });
+      titles(ctx, [P(t, 0.3, 1), P(t, 3, 3.8), P(t, 6.2, 7)]);
+      for (let k = 0; k < NO; k++) txt(ctx, 'is het een ' + k + '?', OX + 26, oy(k), { size: 12, font: F.serif, st: 'italic', al: 'left', a: ao[k] * 0.7 });
+      txt(ctx, 'Elke lijn heeft een gewicht. Dat zijn de getallen die het netwerk leert.', 0, 205, { size: 15, font: F.serif, st: 'italic', a: P(t, 9.4, 10.4) });
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   4. Gewogen som
+   -------------------------------------------------------------------------- */
+function sceneSom() {
+  const W = N0.W1[FOC], K = Math.max(...W.map(Math.abs)), prod = EXV.map((v, j) => v * W[j]);
+  const cum = []; let s = 0; prod.forEach(v => { s += v; cum.push(s); });
+  const ord = []; for (let j = 0; j < 64; j++) ord.push(j);
+  return {
+    dur: 15, year: 'GEWOGEN SOM',
+    title: 'Elke pixel telt anders mee',
+    txt: 'Een neuron geeft elke pixel een gewicht. Blauw betekent: deze pixel pleit voor. Rood: deze pixel pleit tegen. Vermenigvuldig en tel alles op.',
+    fact: 'Gewicht: hoeveel een pixel meetelt voor dit neuron. Aan het begin zijn alle gewichten willekeurig, dus het netwerk gokt.',
+    draw(ctx, t) {
+      const y0 = -85, gc = 14;
+      const x1 = -290, x2 = -140, x3 = 10;
+      txt(ctx, 'NEURON ' + (FOC + 1) + ' VAN 16', 0, -178, { size: 11, font: F.mono, c: C.amber, a: P(t, 0.3, 1.0) * 0.85 });
+      grid(ctx, x1, y0, gc, EXV, { a: P(t, 0.4, 1.2) });
+      txt(ctx, 'PIXELS', x1 + 56, y0 + 8 * gc + 14, { size: 10, font: F.mono, c: C.grey, a: P(t, 0.6, 1.4) });
+      txt(ctx, '×', x1 + 8 * gc + 14, y0 + 56, { size: 26, font: F.mono, a: P(t, 2.0, 2.6) });
+      grid(ctx, x2, y0, gc, W, { mode: 'div', k: K, a: P(t, 2.2, 3.2) });
+      txt(ctx, 'GEWICHTEN', x2 + 56, y0 + 8 * gc + 14, { size: 10, font: F.mono, c: C.grey, a: P(t, 2.4, 3.2) });
+      txt(ctx, '=', x2 + 8 * gc + 14, y0 + 56, { size: 26, font: F.mono, a: P(t, 4.0, 4.6) });
+      const m0 = 4.6, per = 0.09;
+      grid(ctx, x3, y0, gc, prod, { mode: 'div', k: K, cell: k => P(t, m0 + k * per, m0 + k * per + 0.3) });
+      txt(ctx, 'PRODUCT', x3 + 56, y0 + 8 * gc + 14, { size: 10, font: F.mono, c: C.grey, a: P(t, 4.6, 5.4) });
+      const n = Math.max(0, Math.min(63, Math.floor((t - m0) / per)));
+      const run = t < m0 ? 0 : cum[n];
+      arrow(ctx, x3 + 8 * gc + 8, y0 + 56, x3 + 8 * gc + 32, y0 + 56, C.ink, P(t, 4.6, 5.4) * 0.6);
+      txt(ctx, 'SOM', 218, y0 + 22, { size: 11, font: F.mono, c: C.amber, a: P(t, 4.6, 5.4) * 0.85 });
+      txt(ctx, fnum(run), 218, y0 + 62, { size: 34, font: F.mono, c: run >= 0 ? C.cyan : C.red, a: P(t, 4.6, 5.4) });
+      const done = P(t, 11.0, 11.8);
+      txt(ctx, 'Som van alle 64 producten: ' + fnum(F0.z1[FOC]) + ' (plus bias 0,00)', 0, 130, { size: 16, font: F.serif, st: 'italic', a: P(t, 11.0, 12.0) });
+      txt(ctx, F0.z1[FOC] > 0 ? 'Dit neuron is nu actief.' : 'Dit neuron zegt: niet mijn cijfer.', 0, 160, { size: 18, font: F.serif, c: C.amber, a: P(t, 12.6, 13.6) });
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   5. Activatie
+   -------------------------------------------------------------------------- */
+function sceneActivatie() {
+  const zmax = Math.max(...F0.z1.map(Math.abs)), sc = 80 / zmax, on = F0.z1.filter(v => v > 0).length;
+  return {
+    dur: 13, year: 'ACTIVATIE',
+    title: 'Aan of uit',
+    txt: 'Alle 16 neuronen tellen hun pixels op. Dan komt de activatiefunctie: een negatieve som wordt 0, een positieve gaat door. Het neuron is dan uit of aan.',
+    fact: 'ReLU: de eenvoudigste activatiefunctie, h = max(0, z). Zonder zo\'n knik blijft elk netwerk een rechte lijn en kan het geen cijfers onderscheiden.',
+    draw(ctx, t) {
+      const mx = eio(P(t, 5.4, 7.6)), base = 40, xl = -265, xr = 55;
+      txt(ctx, 'SOM  z', xl + 112, -118, { size: 11, font: F.mono, c: C.amber, a: P(t, 0.3, 1.0) * 0.85 });
+      txt(ctx, 'NA RELU  h', xr + 112, -118, { size: 11, font: F.mono, c: C.amber, a: P(t, 4.6, 5.4) * 0.85 });
+      ctx.save(); ctx.globalAlpha = P(t, 0.4, 1.2) * 0.4; ctx.strokeStyle = C.ink; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(xl - 6, base); ctx.lineTo(xl + 230, base); ctx.moveTo(xr - 6, base); ctx.lineTo(xr + 230, base); ctx.stroke(); ctx.restore();
+      F0.z1.forEach((z, i) => {
+        const a = P(t, 0.5 + i * 0.1, 1.1 + i * 0.1), g = eo(a);
+        const col = z > 0 ? C.cyan : C.red;
+        const h1 = z * sc * g;
+        ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = col; rr(ctx, xl + i * 14, h1 >= 0 ? base - h1 : base, 10, Math.max(1.5, Math.abs(h1)), 2); ctx.fill(); ctx.restore();
+        const hv = lerp(z, Math.max(0, z), mx) * sc;
+        const ra = P(t, 4.6, 5.4);
+        ctx.save(); ctx.globalAlpha = ra * a; ctx.fillStyle = z > 0 ? C.violet : C.grey;
+        rr(ctx, xr + i * 14, hv >= 0 ? base - hv : base, 10, Math.max(1.5, Math.abs(hv)), 2); ctx.fill(); ctx.restore();
+        txt(ctx, String(i + 1), xl + i * 14 + 5, base + 80, { size: 9, font: F.mono, c: C.grey, a: a * 0.7 });
+        txt(ctx, String(i + 1), xr + i * 14 + 5, base + 80, { size: 9, font: F.mono, c: C.grey, a: ra * 0.7 });
+      });
+      // relu-grafiekje
+      const ga = P(t, 2.4, 3.2);
+      ctx.save(); ctx.globalAlpha = ga; ctx.translate(-8, -48); ctx.strokeStyle = 'rgba(238,241,247,0.25)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(-30, 0); ctx.lineTo(30, 0); ctx.moveTo(0, -30); ctx.lineTo(0, 30); ctx.stroke();
+      ctx.strokeStyle = C.amber; ctx.lineWidth = 2.4; ctx.shadowColor = C.amber; ctx.shadowBlur = 8;
+      ctx.beginPath(); ctx.moveTo(-30, 0); ctx.lineTo(0, 0); ctx.lineTo(26, -26); ctx.stroke(); ctx.restore();
+      txt(ctx, 'ReLU', -8, -92, { size: 11, font: F.mono, c: C.amber, a: ga * 0.9 });
+      arrow(ctx, -30, 8, 28, 8, C.ink, P(t, 4.2, 5.0) * 0.6);
+      txt(ctx, 'Negatief wordt 0.', 0, 148, { size: 18, font: F.serif, a: P(t, 5.8, 6.8) });
+      txt(ctx, on + ' van de 16 neuronen staan aan, ' + (16 - on) + ' staan uit.', 0, 178, { size: 17, font: F.serif, st: 'italic', c: C.amber, a: P(t, 8.4, 9.4) });
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   6. Uitkomst
+   -------------------------------------------------------------------------- */
+function sceneUitkomst() {
+  const best = argmax(F0.p);
+  return {
+    dur: 15, year: 'UITKOMST',
+    title: 'Het netwerk gokt',
+    txt: 'De actieve neuronen sturen hun waarde naar de 10 uitkomsten. Softmax maakt van de scores kansen die samen 100% zijn. Het netwerk is nog niet getraind.',
+    fact: 'Softmax: rekent scores om naar kansen. Hoge score wordt een grote kans, lage score een kleine. Samen altijd 100%.',
+    draw(ctx, t) {
+      const hv = F0.h, off = F0.z1.map(v => v <= 0);
+      const m = eio(P(t, 8.6, 10.2)), ga = P(t, 8.6, 10.2);
+      drawNetFrame(ctx, N0, { ab: 0.5, hv, hoff: off, ae: P(t, 0.4, 1.4), ge: 1, ov: F0.p, pv: F0.p, gp: ga,
+        sv: F0.z2, as: P(t, 6.0, 7.0) * (1 - m), ao: 1, ohl: t > 11 ? best : -1, hlc: C.red, hdim: off });
+      titles(ctx, [1, 1, 1], 'PIXELS', 'ACTIEF OF UIT', 'SCORE, DAN KANS');
+      if (t > 2.6 && t < 7.0) pulsesOut(ctx, N0, rep(t, 2.6, 1.4), C.amber, false, 0.8);
+      txt(ctx, 'scores', OX + 100, 172, { size: 11, font: F.mono, c: C.grey, a: P(t, 6.0, 7.0) * (1 - m) });
+      txt(ctx, 'kansen', OX + 100, 172, { size: 11, font: F.mono, c: C.amber, a: m });
+      txt(ctx, 'Het netwerk denkt: ' + best + ' (' + pc(F0.p[best]) + ')', -150, 190, { size: 19, font: F.serif, c: C.red, a: P(t, 11.0, 12.0) });
+      txt(ctx, 'Maar het is een 7: slechts ' + pc(F0.p[7]) + '.', -150, 218, { size: 16, font: F.serif, st: 'italic', a: P(t, 12.6, 13.6) });
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   7. Fout
+   -------------------------------------------------------------------------- */
+function sceneFout() {
+  const rowY = k => -128 + k * 26, L = G0.loss;
+  return {
+    dur: 13, year: 'FOUT',
+    title: 'Hoe fout zat het?',
+    txt: 'We weten dat het plaatje een 7 is. Het goede antwoord is dus: 100% voor de 7 en 0% voor de rest. Het verschil met de gok is de fout.',
+    fact: 'Fout (loss): −ln(kans op het juiste cijfer). Bij 100% is de fout 0. Hoe kleiner de kans, hoe groter de fout.',
+    draw(ctx, t) {
+      txt(ctx, 'WAT HET NETWERK DENKT', -160, -158, { size: 11, font: F.mono, c: C.amber, a: P(t, 0.3, 1.0) * 0.85 });
+      txt(ctx, 'HET JUISTE ANTWOORD', 120, -158, { size: 11, font: F.mono, c: C.green, a: P(t, 3.0, 3.8) * 0.85 });
+      for (let k = 0; k < NO; k++) {
+        const y = rowY(k), a1 = P(t, 0.8 + k * 0.1, 1.4 + k * 0.1), g1 = eo(P(t, 1.0 + k * 0.1, 2.4 + k * 0.1));
+        const a2 = P(t, 3.2 + k * 0.05, 3.8 + k * 0.05), g2 = eo(P(t, 3.4, 4.8));
+        const hot = k === 7;
+        txt(ctx, String(k), -245, y, { size: 15, font: F.mono, a: a1, c: hot ? C.green : C.ink });
+        ctx.save(); ctx.globalAlpha = a1 * 0.08; ctx.fillStyle = '#fff'; rr(ctx, -225, y - 7, 140, 14, 3); ctx.fill(); ctx.restore();
+        ctx.save(); ctx.globalAlpha = a1; ctx.fillStyle = hot ? C.red : rgba(C.amber, 0.7); rr(ctx, -225, y - 7, Math.max(1.5, F0.p[k] * 140 * g1 * 1), 14, 3); ctx.fill(); ctx.restore();
+        txt(ctx, pc(F0.p[k]), -225 + F0.p[k] * 140 * g1 + 8, y, { size: 12, font: F.mono, al: 'left', a: a1, c: hot ? C.red : C.ink });
+        txt(ctx, String(k), 10, y, { size: 15, font: F.mono, a: a2, c: hot ? C.green : C.grey });
+        ctx.save(); ctx.globalAlpha = a2 * 0.08; ctx.fillStyle = '#fff'; rr(ctx, 30, y - 7, 140, 14, 3); ctx.fill(); ctx.restore();
+        if (hot) { ctx.save(); ctx.globalAlpha = a2; ctx.fillStyle = C.green; ctx.shadowColor = C.green; ctx.shadowBlur = 10; rr(ctx, 30, y - 7, 140 * g2, 14, 3); ctx.fill(); ctx.restore(); txt(ctx, '100%', 30 + 140 * g2 + 8, y, { size: 12, font: F.mono, al: 'left', c: C.green, a: a2 }); }
+      }
+      const ba = P(t, 5.6, 6.6);
+      if (ba > 0) {
+        ctx.save(); ctx.globalAlpha = ba; ctx.strokeStyle = C.green; ctx.lineWidth = 1.4; rr(ctx, -260, rowY(7) - 13, 450, 26, 6); ctx.stroke(); ctx.restore();
+        txt(ctx, 'het netwerk gaf de 7 maar ' + pc(F0.p[7]), 250, rowY(7) - 24, { size: 13, font: F.serif, st: 'italic', al: 'right', c: C.red, a: ba });
+      }
+      const fa = P(t, 7.6, 8.6);
+      txt(ctx, 'fout = −ln(' + fnum(F0.p[7]) + ') = ' + fnum(L, 1), 0, 150, { size: 22, font: F.mono, c: C.amber, a: fa, glow: C.amber, gb: 10 });
+      txt(ctx, 'Hoe kleiner de kans op de 7, hoe groter de fout.', 0, 185, { size: 16, font: F.serif, st: 'italic', a: P(t, 10.0, 11.0) });
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   8. Terugrekenen
+   -------------------------------------------------------------------------- */
+function sceneTerug() {
+  const g2max = Math.max(...G0.dW2.flat().map(Math.abs)), dzmax = Math.max(...G0.dz1.map(Math.abs), 1e-9);
+  const gw = G0.dW1[FOC], gwmax = Math.max(...gw.map(Math.abs));
+  const dzo = G0.dz2.map(Math.abs), dzomax = Math.max(...dzo);
+  return {
+    dur: 15, year: 'TERUGREKENEN',
+    title: 'Wie draagt de schuld?',
+    txt: 'Nu rekenen we terug. Voor elk gewicht bepalen we hoeveel de fout daalt als dat gewicht iets verandert. Eerst bij de uitkomsten, dan bij de pixels.',
+    fact: 'Backpropagation: de kettingregel van de wiskunde, van achter naar voren. Zo weet elk van de 1.210 gewichten welke kant op.',
+    draw(ctx, t) {
+      const pa = P(t, 1.6, 2.4), pb = P(t, 7.0, 7.8);
+      const go = G0.dW2.map(r => r.map(v => (Math.abs(v) / g2max) * pa));
+      const og = dzo.map(v => (v / dzomax) * pa);
+      const hg = G0.dz1.map(v => (Math.abs(v) / dzmax) * pb);
+      const bg = G0.dz1.map((v, i) => (i === FOC ? pb : 0));
+      const gcell = k => P(t, 9.0 + (k % 8 + Math.floor(k / 8)) * 0.07, 9.5 + (k % 8 + Math.floor(k / 8)) * 0.07);
+      drawNetFrame(ctx, N0, { ab: 0.7, hv: F0.h, hoff: F0.z1.map(v => v <= 0), ov: F0.p, go, og, hg, bg, sel: FOC,
+        gv: gw, gmode: 'amber', gk: gwmax, gcell, ag: 1, hdim: F0.z1.map(v => v <= 0) });
+      titles(ctx, [1, 1, 1]);
+      if (t > 2.4 && t < 7.4) pulsesOut(ctx, N0, rep(t, 2.4, 1.3), C.amber, true, 0.8);
+      if (t > 7.6 && t < 11.6) for (let i = 0; i < NH; i++) if (G0.dz1[i] !== 0) { const q = rep(t, 7.6, 1.2) - (i % 5) * 0.04; pulse(ctx, [HX, hy(i)], [GX + 8 * GC, GY + 111 * i / 15], q / 0.7, C.amber, 0.8); }
+      txt(ctx, 'Hoe feller amber, hoe meer dit gewicht bijdraagt aan de fout.', 0, 205, { size: 13, font: F.serif, st: 'italic', a: P(t, 2.6, 3.6) * (1 - P(t, 6.6, 7.2)) * 0.85 });
+      txt(ctx, 'Uit neuronen die uit staan komt geen signaal, dus ook geen gradiënt.', 0, 205, { size: 13, font: F.serif, st: 'italic', a: P(t, 7.8, 8.6) * (1 - P(t, 12.0, 12.6)) * 0.85 });
+      txt(ctx, 'Deze pixels van neuron ' + (FOC + 1) + ' moeten het meest veranderen.', 0, 205, { size: 14, font: F.serif, st: 'italic', c: C.amber, a: P(t, 12.8, 13.8) });
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   9. Bijwerken
+   -------------------------------------------------------------------------- */
+function sceneUpdate() {
+  const W0 = N0.W1[FOC], Wn = N1.W1[FOC], K = Math.max(...W0.map(Math.abs)), dl = W0.map((v, j) => v - Wn[j]);
+  const x1 = -290, x2 = -140, x3 = 10, y0 = -85, gc = 14;
+  return {
+    dur: 14, year: 'BIJWERKEN',
+    title: 'Een stapje bijsturen',
+    txt: 'Elk gewicht schuift een klein stukje tegen zijn helling in: nieuw = oud − 0,2 × helling. Zelfde plaatje, nu al een betere uitkomst.',
+    fact: 'Gradient descent: stapje voor stapje de helling af naar een kleinere fout. De stapgrootte (hier 0,2) heet de leersnelheid.',
+    draw(ctx, t) {
+      txt(ctx, 'NEURON ' + (FOC + 1) + ': DE GEWICHTEN', -140, -178, { size: 11, font: F.mono, c: C.amber, a: P(t, 0.3, 1.0) * 0.85 });
+      grid(ctx, x1, y0, gc, W0, { mode: 'div', k: K, a: P(t, 0.4, 1.2) });
+      txt(ctx, 'OUD', x1 + 56, y0 + 8 * gc + 14, { size: 10, font: F.mono, c: C.grey, a: P(t, 0.6, 1.4) });
+      txt(ctx, '−', x1 + 8 * gc + 14, y0 + 56, { size: 28, font: F.mono, a: P(t, 2.2, 2.8) });
+      grid(ctx, x2, y0, gc, dl.map(v => v), { mode: 'div', k: K, a: P(t, 2.4, 3.4) });
+      txt(ctx, '0,2 × HELLING', x2 + 56, y0 + 8 * gc + 14, { size: 10, font: F.mono, c: C.grey, a: P(t, 2.6, 3.4) });
+      txt(ctx, '=', x2 + 8 * gc + 14, y0 + 56, { size: 26, font: F.mono, a: P(t, 4.4, 5.0) });
+      grid(ctx, x3, y0, gc, Wn, { mode: 'div', k: K, a: P(t, 5.0, 6.0) });
+      txt(ctx, 'NIEUW', x3 + 56, y0 + 8 * gc + 14, { size: 10, font: F.mono, c: C.grey, a: P(t, 5.2, 6.0) });
+      const ra = P(t, 7.4, 8.4), gp = eo(P(t, 8.0, 10.0));
+      txt(ctx, 'KANS OP DE 7', 215, y0 - 8, { size: 11, font: F.mono, c: C.amber, a: ra * 0.85 });
+      [[F0.p[7], C.red, 'voor'], [F1.p[7], C.green, 'na']].forEach(([p, col, l], i) => {
+        const y = y0 + 22 + i * 44;
+        ctx.save(); ctx.globalAlpha = ra; ctx.fillStyle = 'rgba(255,255,255,0.08)'; rr(ctx, 160, y, 120, 16, 3); ctx.fill();
+        ctx.fillStyle = col; rr(ctx, 160, y, Math.max(1.5, 120 * p * (i ? gp : 1)), 16, 3); ctx.fill(); ctx.restore();
+        txt(ctx, l + ' ' + pc(i ? lerp(F0.p[7], p, gp) : p), 160, y + 30, { size: 12, font: F.mono, al: 'left', a: ra, c: col });
+      });
+      txt(ctx, 'fout ' + fnum(G0.loss, 1) + '  →  ' + fnum(-Math.log(F1.p[7]), 1), 0, 130, { size: 22, font: F.mono, c: C.amber, a: P(t, 10.2, 11.2), glow: C.amber, gb: 10 });
+      txt(ctx, 'Na één stapje is de 7 al waarschijnlijker. Herhaal dit tienduizenden keren.', 0, 170, { size: 16, font: F.serif, st: 'italic', a: P(t, 11.6, 12.6) });
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   10. Trainen
+   -------------------------------------------------------------------------- */
+function sceneTrainen() {
+  const S = TRAIN.snaps, KM = 1.6, E = EP[EP.length - 1];
+  return {
+    dur: 16, year: 'TRAINEN',
+    title: 'Steeds opnieuw oefenen',
+    txt: 'Het netwerk ziet 240 geschreven cijfers, meet de fout, rekent terug en stuurt bij. In het begin zijn de gewichten ruis. Daarna ontstaan er patronen.',
+    fact: 'Training: dezelfde vier stappen steeds opnieuw. De neuronen leren zelf waar ze op letten. Niemand programmeert dat.',
+    draw(ctx, t) {
+      const sp = eio(P(t, 1.2, 13.2)) * (EP.length - 1), i0 = Math.min(EP.length - 2, Math.floor(sp)), f = sp - i0;
+      const ep = Math.round(lerp(EP[i0], EP[i0 + 1], f)), w = (n, i, j) => lerp(S[i0].net.W1[i][j], S[i0 + 1].net.W1[i][j], f);
+      txt(ctx, 'WAT ELK NEURON ZOEKT', -198, -142, { size: 11, font: F.mono, c: C.amber, a: P(t, 0.3, 1.0) * 0.85 });
+      for (let n = 0; n < NH; n++) {
+        const bx = -290 + (n % 4) * 47, by = -128 + Math.floor(n / 4) * 47, vals = [];
+        for (let j = 0; j < 64; j++) vals.push(w(0, n, j));
+        grid(ctx, bx, by, 5, vals, { mode: 'div', k: KM, a: P(t, 0.4 + n * 0.05, 1.0 + n * 0.05) });
+      }
+      // fout
+      const cx = -60, cy = -120, cw = 340, ch = 100, a = P(t, 0.6, 1.4);
+      txt(ctx, 'FOUT', cx, cy - 14, { size: 11, font: F.mono, c: C.amber, al: 'left', a: a * 0.85 });
+      txt(ctx, 'NAUWKEURIGHEID', cx + 140, cy - 14, { size: 11, font: F.mono, c: C.green, al: 'left', a: a * 0.85 });
+      ctx.save(); ctx.globalAlpha = a * 0.3; ctx.strokeStyle = C.ink; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(cx, cy + ch); ctx.lineTo(cx + cw, cy + ch); ctx.stroke(); ctx.restore();
+      const xs = e => cx + Math.sqrt(e / E) * cw, lmax = TRAIN.lh[0];
+      const curve = (arr, ymax, col) => {
+        ctx.save(); ctx.globalAlpha = a; ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath();
+        for (let e = 0; e <= ep; e++) { const x = xs(e), y = cy + ch - (arr[e] / ymax) * ch; e ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+        ctx.stroke();
+        const y = cy + ch - (arr[ep] / ymax) * ch; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(xs(ep), y, 3.6, 0, 6.2832); ctx.fill(); ctx.restore();
+      };
+      curve(TRAIN.lh, lmax, C.amber); curve(TRAIN.ah, 1, C.green);
+      txt(ctx, 'ronde ' + ep, cx, cy + ch + 22, { size: 14, font: F.mono, al: 'left', a });
+      txt(ctx, 'fout ' + fnum(TRAIN.lh[ep], 2), cx + 110, cy + ch + 22, { size: 14, font: F.mono, al: 'left', c: C.amber, a });
+      txt(ctx, 'goed ' + Math.round(TRAIN.ah[ep] * 100) + '%', cx + 230, cy + ch + 22, { size: 14, font: F.mono, al: 'left', c: C.green, a });
+      // voorbeelden
+      const sa = P(t, 1.0, 2.0);
+      txt(ctx, 'EEN PAAR VAN DE 240 VOORBEELDEN', 0, 90, { size: 11, font: F.mono, c: C.amber, a: sa * 0.85 });
+      for (let q = 0; q < 10; q++) {
+        const idx = ((Math.floor(t * 2.2) * 10 + q * 17) % 24) * 10 + q;
+        grid(ctx, -283 + q * 56, 104, 5, DATA[idx][0], { a: sa * 0.95 });
+        txt(ctx, String(DATA[idx][1]), -283 + q * 56 + 19.5, 159, { size: 12, font: F.mono, c: C.grey, a: sa });
+      }
+      txt(ctx, 'Van ruis naar patronen.', 0, 195, { size: 17, font: F.serif, st: 'italic', a: P(t, 9.4, 10.4) });
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   11. Test + slot
+   -------------------------------------------------------------------------- */
+function sceneSlot() {
+  const best = argmax(FT.p);
+  const LOOP = ['voorspellen', 'fout meten', 'terugrekenen', 'bijwerken'], LC = [C.cyan, C.red, C.amber, C.green];
+  return {
+    dur: 18, year: 'KLAAR',
+    title: 'Een nieuw handschrift',
+    txt: 'Een 7 die het netwerk nog nooit zag. Het getrainde netwerk rekent hem door en herkent hem. Zo leert een machine kijken, ook bij veel grotere netwerken.',
+    fact: 'Hetzelfde recept: GPT en beeldherkenners in je telefoon leren op dezelfde manier, met miljarden gewichten in plaats van 1.210.',
+    draw(ctx, t) {
+      const mv = eio(P(t, 3.0, 4.2)), s = lerp(190, 112, mv), x0 = lerp(-95, GX, mv), y0 = lerp(-115, GY, mv);
+      const net = P(t, 4.2, 5.0) * (1 - P(t, 11.2, 12.2));
+      const loop = P(t, 11.8, 13.0);
+      if (t < 4.6) { frameBox(ctx, x0, y0, s, P(t, 0.2, 0.8)); penPath(ctx, PEN.test, x0, y0, s, eio(P(t, 0.6, 2.8))); }
+      txt(ctx, 'Nieuw handschrift, nooit eerder gezien', 0, -150, { size: 20, font: F.serif, a: P(t, 0.6, 1.4) * (1 - P(t, 2.8, 3.4)) });
+      if (net > 0) {
+        ctx.save(); ctx.globalAlpha = net;
+        const ao = []; for (let k = 0; k < NO; k++) ao.push(P(t, 6.4 + k * 0.06, 7.0 + k * 0.06));
+        drawNetFrame(ctx, NF, { ag: P(t, 4.2, 5.0), ab: 0.8, hv: FT.h, hoff: FT.z1.map(v => v <= 0), ov: FT.p, pv: FT.p, gp: eo(P(t, 7.6, 9.2)), ao,
+          gv: TESTV, hdim: FT.z1.map(v => v <= 0), ohl: t > 9.6 ? best : -1, hlc: C.green });
+        titles(ctx, [1, 1, 1], 'PIXELS', 'GETRAIND', 'UITKOMST');
+        if (t > 5.4 && t < 8.4) pulsesOut(ctx, NF, rep(t, 5.4, 1.5), C.amber, false, 1.0);
+        ctx.restore();
+        txt(ctx, 'Dat is een ' + best + ', met ' + pc(FT.p[best]) + ' zekerheid.', -150, 205, { size: 20, font: F.serif, c: C.green, a: P(t, 9.8, 10.8) * (1 - loop) });
+      }
+      if (loop > 0) {
+        const R = 92, cy = 0, n = 4, per = 1.6, ph = ((t - 13.0) / per);
+        ctx.save(); ctx.globalAlpha = loop * 0.25; ctx.strokeStyle = C.ink; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(0, cy, R, 0, 6.2832); ctx.stroke(); ctx.restore();
+        const cur = t < 13.0 ? -1 : Math.floor(ph) % n, ang = (((ph % n) + n) % n) / n * 6.2832 - 1.5708;
+        if (t >= 13.0) dot(ctx, Math.cos(ang) * R, cy + Math.sin(ang) * R, 5, C.ink, loop, 14);
+        const POS = [[0, -R], [R * 1.05, 0], [0, R], [-R * 1.05, 0]];
+        POS.forEach((p, k) => chip(ctx, LOOP[k], p[0], cy + p[1], { size: 17, c: LC[k], a: loop, fa: cur === k ? 0.32 : 0.12, glow: cur === k ? 16 : 0, sa: cur === k ? 1 : 0.6 }));
+        txt(ctx, 'herhaal', 0, cy, { size: 18, font: F.serif, st: 'italic', a: loop * 0.8 });
+        lines(ctx, ['1.210 gewichten en 240 voorbeelden. Echte herkenners hebben miljoenen gewichten', 'en miljoenen plaatjes. Het recept blijft hetzelfde.'], 0, 172, 24, { size: 15, font: F.serif, st: 'italic', a: P(t, 14.2, 15.4) });
+      }
+    },
+  };
+}
+
+const SCENES = [sceneDoel(), scenePixels(), sceneNetwerk(), sceneSom(), sceneActivatie(), sceneUitkomst(), sceneFout(), sceneTerug(), sceneUpdate(), sceneTrainen(), sceneSlot()];
+
+
+</script>
+<script>
+'use strict';
+/* =============================================================================
+   main.js: afspeellus, tijdlijn en bediening (opzet als oermens-dag)
+   ============================================================================= */
+(function () {
+  const $ = id => document.getElementById(id);
+  const canvas = $('scene'), ctx = canvas.getContext('2d');
+  const starts = []; let acc = 0;
+  SCENES.forEach(s => { starts.push(acc); acc += s.dur; });
+  const TOTAL = acc;
+
+  // ------------------------------------------------------------ formaat + podium
+  let W = 0, H = 0, dpr = 1, S = { cx: 0, cy: 0, s: 1 };
+  const stars = [];
+  { const r = rng(3); for (let i = 0; i < 160; i++) stars.push([r(), r(), r() * 1.4 + 0.3, r() * 6.28, (r() - 0.5) * 0.004]); }
+  function resize() {
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    if (W < 760) S = { cx: W / 2, cy: H * 0.38, s: Math.min(W * 0.94, H * 0.62) / 640 };
+    else S = { cx: W * 0.58, cy: H * 0.42, s: Math.min(W * 0.62, H * 0.8) / 620 };
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  // ------------------------------------------------------------ tijdlijn
+  const ui = { year: $('year'), sceneNo: $('scene-no'), lower: $('lower'), idx: $('lower-idx'), title: $('lower-title'),
+    txt: $('lower-txt'), fact: $('lower-fact'), fade: $('fade'), timeline: $('timeline'), time: $('time') };
+  const pad = n => String(n).padStart(2, '0');
+  const yearOf = (s, t) => (typeof s.year === 'function' ? s.year(t) : s.year);
+  const segs = SCENES.map((s, i) => {
+    const el = document.createElement('button');
+    el.className = 'seg'; el.type = 'button'; el.style.flex = s.dur + ' 1 0';
+    el.setAttribute('aria-label', s.title);
+    el.innerHTML = '<i></i><span>' + yearOf(s, 0) + ' · ' + s.title + '</span>';
+    el.addEventListener('click', e => {
+      const r = el.getBoundingClientRect();
+      const f = e.detail === 0 ? 0 : clamp01((e.clientX - r.left) / r.width);
+      T = starts[i] + f * s.dur + 0.001;
+    });
+    ui.timeline.appendChild(el);
+    return el;
+  });
+
+  let T = 0, playing = true, current = -1;
+  function locate(x) { let i = SCENES.length - 1; while (i > 0 && starts[i] > x) i--; return { i, t: x - starts[i] }; }
+  function jump(d) {
+    const { i, t } = locate(T);
+    let j = i + d;
+    if (d < 0 && t > 1.5) j = i;
+    T = starts[(j + SCENES.length) % SCENES.length] + 0.001;
+  }
+  function enter(i) {
+    current = i;
+    const s = SCENES[i];
+    ui.lower.classList.remove('show'); void ui.lower.offsetWidth;
+    ui.idx.textContent = pad(i + 1) + ' / ' + pad(SCENES.length);
+    ui.title.textContent = s.title;
+    ui.txt.textContent = s.txt;
+    const parts = s.fact.split(': ');
+    ui.fact.innerHTML = '';
+    if (parts.length > 1) { const b = document.createElement('b'); b.textContent = parts.shift() + ': '; ui.fact.append(b); }
+    ui.fact.append(parts.join(': '));
+    ui.sceneNo.textContent = 'stap ' + (i + 1) + ' van ' + SCENES.length;
+    segs.forEach((el, j) => el.classList.toggle('cur', j === i));
+  }
+
+  // ------------------------------------------------------------ bediening
+  const playBtn = $('play');
+  function setPlaying(p) { playing = p; playBtn.classList.toggle('paused', !p); playBtn.setAttribute('aria-label', p ? 'Pauzeren' : 'Afspelen'); }
+  playBtn.addEventListener('click', () => setPlaying(!playing));
+  $('prev').addEventListener('click', () => jump(-1));
+  $('next').addEventListener('click', () => jump(1));
+  canvas.addEventListener('click', () => setPlaying(!playing));
+  window.addEventListener('keydown', e => {
+    if (e.code === 'Space') { e.preventDefault(); setPlaying(!playing); }
+    else if (e.code === 'ArrowRight') jump(1);
+    else if (e.code === 'ArrowLeft') jump(-1);
+    else if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('clean');
+    wake();
+  });
+  let idleTimer = 0;
+  function wake() {
+    document.body.classList.remove('idle');
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => { if (playing) document.body.classList.add('idle'); }, 3000);
+  }
+  window.addEventListener('pointermove', wake);
+  window.addEventListener('pointerdown', wake);
+  wake();
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) setPlaying(false);
+  // ?t=40 start op seconde 40, ?paused pauzeert, ?clean verbergt de tekst (voor schermafbeeldingen)
+  const q = new URLSearchParams(location.search);
+  if (q.has('t')) T = Math.min(TOTAL - 0.01, Math.max(0, parseFloat(q.get('t')) || 0));
+  if (q.has('paused')) setPlaying(false);
+  if (q.has('clean')) document.body.classList.add('clean');
+
+  // ------------------------------------------------------------ tekenen
+  function background(now) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#06070c'; ctx.fillRect(0, 0, W, H);
+    const g = ctx.createRadialGradient(S.cx, S.cy, 0, S.cx, S.cy, Math.max(W, H) * 0.6);
+    g.addColorStop(0, 'rgba(40,60,110,0.22)'); g.addColorStop(1, 'rgba(6,7,12,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#c8d4ff';
+    for (const st of stars) {
+      const x = ((st[0] + now * st[4] * 0.01) % 1 + 1) % 1 * W, y = st[1] * H;
+      ctx.globalAlpha = 0.12 + 0.18 * (0.5 + 0.5 * Math.sin(now * 0.8 + st[3]));
+      ctx.fillRect(x, y, st[2], st[2]);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (playing) T = (T + dt) % TOTAL;
+    const { i, t } = locate(T);
+    if (i !== current) enter(i);
+    const s = SCENES[i];
+
+    background(now / 1000);
+    ctx.setTransform(dpr * S.s, 0, 0, dpr * S.s, dpr * S.cx, dpr * S.cy);
+    ctx.save();
+    s.draw(ctx, t);
+    ctx.restore();
+
+    ui.lower.classList.toggle('show', t > 0.8 && t < s.dur - 0.6);
+    ui.fade.style.opacity = Math.max(1 - t / 0.5, 1 - (s.dur - t) / 0.5, 0).toFixed(3);
+    ui.year.textContent = yearOf(s, t);
+    segs.forEach((el, j) => { el.firstChild.style.width = ((j < i ? 1 : j > i ? 0 : t / s.dur) * 100).toFixed(2) + '%'; });
+    const fmt = x => Math.floor(x / 60) + ':' + pad(Math.floor(x % 60));
+    ui.time.textContent = fmt(T) + ' / ' + fmt(TOTAL);
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(t => { last = t; loop(t); });
+})();
+
+</script>
+</body>
+</html>

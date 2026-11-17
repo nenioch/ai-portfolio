@@ -1,0 +1,1124 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hoe werkt een transformer?</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,400&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* Filmisch, zelfde opzet als oermens-dag. Kleuren: inkt-blauwzwart, amber en cyaan. */
+:root {
+  --ink: #eef1f7;
+  --muted: rgba(238, 241, 247, 0.7);
+  --dim: rgba(238, 241, 247, 0.42);
+  --amber: #ffb547;
+  --panel: rgba(8, 10, 18, 0.55);
+  --line: rgba(238, 241, 247, 0.14);
+  --display: 'Fraunces', Georgia, serif;
+  --sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, Consolas, monospace;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: #06070c; color: var(--ink); font-family: var(--sans); overflow: hidden; }
+
+#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: pointer; }
+#vignette { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.55) 100%); }
+#fade { position: fixed; inset: 0; background: #000; pointer-events: none; opacity: 1; }
+
+.overlay { z-index: 3; pointer-events: none; transition: opacity 0.4s; }
+body.clean .overlay { opacity: 0 !important; }
+
+#kop { position: fixed; top: 20px; left: 24px; }
+.eyebrow { font: 600 11px/1 var(--sans); letter-spacing: 0.14em; text-transform: uppercase; color: var(--amber); }
+.naam { margin-top: 6px; font: 400 18px/1.1 var(--display); }
+
+#klok { position: fixed; top: 16px; right: 24px; display: grid; justify-items: end; gap: 4px; }
+#year { font: 500 clamp(24px, 3.4vw, 38px)/1 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+#scene-no { font: 500 11px/1 var(--mono); letter-spacing: 0.12em; color: var(--muted); text-transform: uppercase; }
+
+#lower { position: fixed; left: clamp(16px, 4vw, 56px); bottom: 92px; width: min(480px, calc(100vw - 32px)); }
+#lower::before { content: ''; display: block; height: 2px; width: 0; margin-bottom: 14px; background: var(--amber); transition: width 0.8s var(--ease); }
+#lower.show::before { width: 56px; }
+#lower > * { opacity: 0; transform: translateY(12px); transition: opacity 0.6s, transform 0.7s var(--ease); }
+#lower.show > * { opacity: 1; transform: none; }
+#lower.show #lower-title { transition-delay: 0.1s; }
+#lower.show #lower-txt { transition-delay: 0.25s; }
+#lower.show #lower-fact { transition-delay: 0.45s; }
+#lower-idx { display: block; margin-bottom: 8px; font: 500 11px/1 var(--mono); letter-spacing: 0.2em; color: var(--amber); }
+#lower-title { font: 400 clamp(30px, 4.4vw, 52px)/1.02 var(--display); text-wrap: balance; text-shadow: 0 2px 24px rgba(0, 0, 0, 0.6); }
+#lower-txt { margin-top: 12px; font: 400 clamp(14px, 1.35vw, 17px)/1.5 var(--sans); text-shadow: 0 1px 14px rgba(0, 0, 0, 0.9); max-width: 46ch; }
+#lower-fact {
+  margin-top: 12px; padding: 9px 12px; font: 400 13px/1.45 var(--sans); color: var(--muted);
+  background: var(--panel); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  border-left: 2px solid var(--amber); max-width: 52ch;
+}
+#lower-fact b { color: var(--ink); font-weight: 600; }
+
+#controls {
+  position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
+  width: min(800px, calc(100vw - 32px));
+  display: flex; align-items: center; gap: 6px; padding: 6px 12px 6px 6px;
+  background: rgba(8, 10, 18, 0.65); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--line); border-radius: 12px; z-index: 5; transition: opacity 0.5s;
+}
+body.idle #controls, body.idle #hint { opacity: 0; }
+body.idle { cursor: none; }
+#controls > button { flex: none; width: 34px; height: 34px; border: 0; border-radius: 8px; background: none; color: var(--ink); display: grid; place-items: center; cursor: pointer; }
+#controls > button:hover { background: rgba(255, 255, 255, 0.08); }
+button:focus-visible { outline: 2px solid var(--amber); outline-offset: 1px; }
+button svg { width: 16px; height: 16px; fill: currentColor; }
+#play .i-play { display: none; }
+#play.paused .i-play { display: block; }
+#play.paused .i-pause { display: none; }
+
+#timeline { flex: 1; min-width: 0; display: flex; gap: 3px; height: 26px; align-items: center; margin-left: 6px; }
+.seg { position: relative; min-width: 0; height: 26px; border: 0; background: none; cursor: pointer; }
+.seg::before { content: ''; position: absolute; left: 0; right: 0; top: 11px; height: 4px; background: rgba(255, 255, 255, 0.18); border-radius: 2px; transition: top 0.2s, height 0.2s; }
+#timeline:hover .seg::before { top: 9.5px; height: 7px; }
+.seg i { position: absolute; left: 0; top: 11px; height: 4px; width: 0; background: var(--ink); border-radius: 2px; transition: top 0.2s, height 0.2s; }
+#timeline:hover .seg i { top: 9.5px; height: 7px; }
+.seg.cur i { background: var(--amber); }
+.seg span {
+  position: absolute; bottom: 28px; left: 50%; transform: translateX(-50%);
+  padding: 4px 7px; border-radius: 4px; background: rgba(0, 0, 0, 0.8); color: var(--ink);
+  font: 500 10px/1 var(--mono); letter-spacing: 0.08em; white-space: nowrap;
+  opacity: 0; pointer-events: none; transition: opacity 0.2s;
+}
+.seg:hover span, .seg:focus-visible span { opacity: 1; }
+#time { flex: none; min-width: 84px; text-align: right; font: 500 11px/1 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+
+#hint { position: fixed; right: 24px; bottom: 74px; z-index: 4; font: 400 11px/1.4 var(--mono); letter-spacing: 0.04em; color: var(--dim); pointer-events: none; transition: opacity 0.5s; }
+
+@media (max-width: 760px) {
+  #hint, #time, #lower-fact { display: none; }
+  #lower { bottom: 66px; }
+  #lower-title { font-size: 28px; }
+  #lower-txt { font-size: 14px; margin-top: 8px; }
+  #kop { left: 16px; top: 14px; }
+  #klok { right: 16px; top: 12px; }
+  .naam { font-size: 15px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #lower > *, #lower::before { transition-duration: 0.01s !important; }
+}
+
+</style>
+</head>
+<body>
+
+<canvas id="scene" aria-label="Animatie die uitlegt hoe een transformer, de techniek achter taalmodellen, werkt"></canvas>
+<div id="vignette"></div>
+<div id="fade"></div>
+
+<header id="kop" class="overlay">
+  <p class="eyebrow">De techniek achter ChatGPT en Claude · in 11 stappen</p>
+  <p class="naam">Hoe werkt een transformer?</p>
+</header>
+
+<div id="klok" class="overlay">
+  <span id="year">TOKENS</span>
+  <span id="scene-no">stap 1 van 11</span>
+</div>
+
+<section id="lower" class="overlay" aria-live="polite">
+  <span id="lower-idx">01 / 11</span>
+  <h2 id="lower-title"></h2>
+  <p id="lower-txt"></p>
+  <p id="lower-fact"></p>
+</section>
+
+<div id="controls">
+  <button id="prev" type="button" aria-label="Vorige stap">
+    <svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>
+  </button>
+  <button id="play" type="button" aria-label="Pauzeren">
+    <svg class="i-pause" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
+    <svg class="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15L19.5 12z"/></svg>
+  </button>
+  <button id="next" type="button" aria-label="Volgende stap">
+    <svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg>
+  </button>
+  <div id="timeline"></div>
+  <span id="time">0:00 / 0:00</span>
+</div>
+
+<div id="hint">klik pauzeert · spatie pauzeert · ← → stappen · H verbergt de tekst</div>
+
+<script>
+'use strict';
+/* =============================================================================
+   scenes.js: elf scènes over de transformer, elk een pure functie van de scènetijd t.
+   Alles wordt getekend in "podium-eenheden": (0,0) is het midden, ±300 breed.
+   Rode draad: de zin "De kat zat op de mat omdat hij moe ..." en de vraag welk woord volgt.
+   ============================================================================= */
+
+const C = { amber: '#ffb547', cyan: '#63d4ff', green: '#5ee39a', red: '#ff4d5e', ink: '#eef1f7', yellow: '#ffd54a', violet: '#b9a2ff', grey: '#8b93a8' };
+const F = { serif: '"Fraunces", Georgia, serif', sans: '"Inter", system-ui, sans-serif', mono: '"IBM Plex Mono", Consolas, monospace' };
+
+const clamp01 = x => (x < 0 ? 0 : x > 1 ? 1 : x);
+const lerp = (a, b, t) => a + (b - a) * t;
+const P = (t, a, b) => clamp01((t - a) / (b - a));
+const eio = x => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+const eo = x => 1 - Math.pow(1 - x, 3);
+const back = x => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+function rgba(hex, a) { const n = parseInt(hex.slice(1), 16); return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')'; }
+
+function font(ctx, size, f, w, st) { ctx.font = (st || '') + ' ' + (w || 400) + ' ' + size + 'px ' + (f || F.sans); }
+function txt(ctx, s, x, y, o) {
+  o = o || {};
+  ctx.save();
+  ctx.globalAlpha *= o.a === undefined ? 1 : o.a;
+  font(ctx, o.size || 20, o.font, o.w, o.st);
+  ctx.fillStyle = o.c || C.ink;
+  ctx.textAlign = o.al || 'center';
+  ctx.textBaseline = o.bl || 'middle';
+  if (o.glow) { ctx.shadowColor = o.glow; ctx.shadowBlur = o.gb || 16; }
+  ctx.fillText(s, x, y);
+  ctx.restore();
+}
+function rr(ctx, x, y, w, h, r) {
+  r = Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+function dot(ctx, x, y, r, c, a, glow) {
+  ctx.save(); ctx.globalAlpha *= a === undefined ? 1 : a; ctx.fillStyle = c;
+  if (glow) { ctx.shadowColor = c; ctx.shadowBlur = glow; }
+  ctx.beginPath(); ctx.arc(x, y, Math.max(0, r), 0, 6.2832); ctx.fill(); ctx.restore();
+}
+function qpt(x0, y0, cx, cy, x1, y1, s) { const u = 1 - s; return [u * u * x0 + 2 * u * s * cx + s * s * x1, u * u * y0 + 2 * u * s * cy + s * s * y1]; }
+
+// meerdere regels tekst onder elkaar
+function lines(ctx, arr, x, y, lh, o) { arr.forEach((l, i) => txt(ctx, l, x, y + i * lh, o)); }
+// rij staafjes (een "vector"): x = linkerrand, y = grondlijn
+function bars(ctx, x, y, vals, o) {
+  o = o || {};
+  const w = o.w || 10, gap = o.gap === undefined ? 4 : o.gap, h = o.h || 50, g = o.g === undefined ? 1 : o.g;
+  ctx.save(); ctx.globalAlpha *= o.a === undefined ? 1 : o.a;
+  if (o.glow) { ctx.shadowColor = o.glow; ctx.shadowBlur = 12; }
+  vals.forEach((v, i) => {
+    ctx.fillStyle = Array.isArray(o.c) ? o.c[i] : (o.c || C.amber);
+    const bh = Math.max(1.5, v * h * g);
+    rr(ctx, x + i * (w + gap), y - bh, w, bh, 2); ctx.fill();
+  });
+  ctx.restore();
+  return vals.length * (w + gap) - gap;
+}
+// blokje met woord
+function chip(ctx, s, cx, cy, o) {
+  o = o || {};
+  const fs = o.size || 20, col = o.c || C.cyan;
+  font(ctx, fs, o.font || F.serif);
+  const w = o.w || ctx.measureText(s).width + (o.pad === undefined ? 18 : o.pad), h = o.h || fs * 1.7;
+  ctx.save(); ctx.globalAlpha *= o.a === undefined ? 1 : o.a;
+  if (o.glow) { ctx.shadowColor = col; ctx.shadowBlur = o.glow; }
+  rr(ctx, cx - w / 2, cy - h / 2, w, h, o.r || 8);
+  ctx.fillStyle = rgba(col, o.fa === undefined ? 0.14 : o.fa); ctx.fill();
+  ctx.strokeStyle = rgba(col, o.sa === undefined ? 0.75 : o.sa); ctx.lineWidth = 1.3; ctx.stroke();
+  ctx.restore();
+  txt(ctx, s, cx, cy + 1, { size: fs, font: o.font || F.serif, c: o.tc || C.ink, a: o.a });
+  return w;
+}
+// posities van een rij blokjes, gecentreerd rond x = 0
+function rowX(ctx, labels, fs, pad, gap, f) {
+  font(ctx, fs, f || F.serif);
+  const ws = labels.map(l => ctx.measureText(l).width + pad);
+  const tot = ws.reduce((a, b) => a + b, 0) + gap * (labels.length - 1);
+  let x = -tot / 2; const cx = [];
+  ws.forEach(w => { cx.push(x + w / 2); x += w + gap; });
+  return { cx, ws, tot };
+}
+function arrow(ctx, x0, y0, x1, y1, c, a) {
+  const an = Math.atan2(y1 - y0, x1 - x0);
+  ctx.save(); ctx.globalAlpha *= a === undefined ? 1 : a; ctx.strokeStyle = c; ctx.fillStyle = c; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x1 - 9 * Math.cos(an - 0.45), y1 - 9 * Math.sin(an - 0.45));
+  ctx.lineTo(x1 - 9 * Math.cos(an + 0.45), y1 - 9 * Math.sin(an + 0.45)); ctx.closePath(); ctx.fill(); ctx.restore();
+}
+
+const WORDS = ['De', 'kat', 'zat', 'op', 'de', 'mat', 'omdat', 'hij', 'moe'];
+const SENT = WORDS.join(' ');
+// kansen van "hij" op de andere woorden (scène 4 rekent ze uit, scène 5 gebruikt ze)
+const LOGITS = [0.1, 4.2, 1.0, 0.2, 0.1, 2.4, 0.7, 1.9, 2.9];
+const EXPS = LOGITS.map(Math.exp), ESUM = EXPS.reduce((a, b) => a + b, 0);
+const PROB = EXPS.map(e => e / ESUM);
+
+/* --------------------------------------------------------------------------
+   1. Tekst wordt getallen
+   -------------------------------------------------------------------------- */
+function sceneTokens() {
+  const IDS = [1203, 8847, 5120, 332, 418, 22960, 3871, 1566, 9014];
+  const SUB = ['on', 'begrijp', 'elijk'], SID = [261, 14873, 6402];
+  const Y = -110;
+  return {
+    dur: 14, year: 'TOKENS',
+    title: 'Tekst wordt getallen',
+    txt: 'Een computer kan niet lezen. Daarom wordt de zin eerst in stukjes (tokens) geknipt, en elk stukje krijgt een nummer.',
+    fact: 'Token: een stukje tekst, vaak een heel woord, soms een deel ervan. ChatGPT kent er ongeveer 100.000.',
+    draw(ctx, t) {
+      const fsS = 26, fsC = 21;
+      font(ctx, fsS, F.serif);
+      const fullW = ctx.measureText(SENT).width;
+      const starts = [], wds = [];
+      WORDS.forEach((w, i) => { starts.push(ctx.measureText(WORDS.slice(0, i).join(' ') + (i ? ' ' : '')).width); wds.push(ctx.measureText(w).width); });
+      const L = rowX(ctx, WORDS, fsC, 22, 8, F.serif);
+      const m = eio(P(t, 3.2, 4.4));
+      const nChars = Math.round(P(t, 0.3, 2.6) * SENT.length);
+
+      txt(ctx, t < 3.4 ? 'INVOER' : 'TOKENS', 0, Y - 52, { size: 11, font: F.mono, c: C.amber, a: P(t, 0.3, 0.9) * 0.8 });
+      let idx = 0;
+      WORDS.forEach((w, i) => {
+        const sx = -fullW / 2 + starts[i] + wds[i] / 2, x = lerp(sx, L.cx[i], m);
+        const vis = Math.max(0, Math.min(w.length, nChars - idx)); idx += w.length + 1;
+        const ca = P(t, 3.6 + i * 0.1, 4.2 + i * 0.1);
+        if (ca > 0) {
+          ctx.save(); ctx.globalAlpha = ca; rr(ctx, x - L.ws[i] / 2, Y - 19, L.ws[i], 38, 8);
+          ctx.fillStyle = rgba(C.cyan, 0.13); ctx.fill(); ctx.strokeStyle = rgba(C.cyan, 0.7); ctx.lineWidth = 1.3; ctx.stroke(); ctx.restore();
+        }
+        if (vis === w.length) txt(ctx, w, x, Y + 1, { size: lerp(fsS, fsC, m), font: F.serif });
+        else if (vis > 0) txt(ctx, w.slice(0, vis), sx - wds[i] / 2, Y + 1, { size: fsS, font: F.serif, al: 'left' });
+        const ia = P(t, 5.2 + i * 0.3, 5.5 + i * 0.3);
+        if (ia > 0) {
+          const settle = 5.2 + i * 0.3 + 0.55;
+          const s = t < settle ? String(1000 + (Math.floor(t * 28) * 7919 + i * 1307) % 89000) : String(IDS[i]);
+          ctx.save(); ctx.globalAlpha = ia * 0.5; ctx.strokeStyle = C.amber; ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(x, Y + 21); ctx.lineTo(x, Y + 31); ctx.stroke(); ctx.restore();
+          txt(ctx, s, x, Y + 43, { size: 13, font: F.mono, c: C.amber, a: ia });
+        }
+      });
+      txt(ctx, 'Het model leest geen letters of woorden, alleen nummers.', 0, Y + 88, { size: 17, font: F.serif, st: 'italic', a: P(t, 7.6, 8.6) * (1 - P(t, 12.8, 13.4)), c: C.ink });
+
+      // lange woorden
+      const sa = P(t, 9.0, 9.8);
+      if (sa > 0) {
+        const Y2 = 100, sp = eio(P(t, 10.2, 11.2));
+        txt(ctx, 'LANGE OF ZELDZAME WOORDEN GAAN IN STUKJES', 0, Y2 - 48, { size: 11, font: F.mono, c: C.amber, a: sa * 0.8 });
+        font(ctx, 26, F.serif);
+        const fw = ctx.measureText('onbegrijpelijk').width;
+        const pre = [0, ctx.measureText('on').width, ctx.measureText('onbegrijp').width];
+        const L2 = rowX(ctx, SUB, 24, 20, 8, F.serif);
+        SUB.forEach((s, i) => {
+          font(ctx, 26, F.serif);
+          const w = ctx.measureText(s).width, sx = -fw / 2 + pre[i] + w / 2, x = lerp(sx, L2.cx[i], sp);
+          if (sp > 0) {
+            ctx.save(); ctx.globalAlpha = sa * sp; rr(ctx, x - L2.ws[i] / 2, Y2 - 19, L2.ws[i], 38, 8);
+            ctx.fillStyle = rgba(C.violet, 0.14); ctx.fill(); ctx.strokeStyle = rgba(C.violet, 0.8); ctx.lineWidth = 1.3; ctx.stroke(); ctx.restore();
+          }
+          txt(ctx, s, x, Y2 + 1, { size: lerp(26, 24, sp), font: F.serif, a: sa });
+          const ia = P(t, 11.3 + i * 0.3, 11.8 + i * 0.3);
+          txt(ctx, String(SID[i]), x, Y2 + 42, { size: 13, font: F.mono, c: C.violet, a: ia });
+        });
+      }
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   2. Nummers worden betekenis
+   -------------------------------------------------------------------------- */
+function sceneVectoren() {
+  const r = rng(21);
+  const VK = Array.from({ length: 12 }, () => 0.15 + 0.8 * r());
+  const MAP = [
+    [-170, -90, 'kat', 0], [-120, -58, 'hond', 0], [-185, -33, 'muis', 0], [-100, -108, 'paard', 0],
+    [105, -100, 'mat', 1], [165, -68, 'tapijt', 1], [118, -38, 'bank', 1], [180, -105, 'stoel', 1],
+    [-60, 98, 'moe', 2], [-12, 125, 'slaperig', 2], [-100, 128, 'uitgeput', 2],
+    [115, 92, 'blij', 3], [168, 122, 'vrolijk', 3],
+  ];
+  const CL = [C.amber, C.cyan, C.violet, C.green];
+  const cent = CL.map((_, k) => { const p = MAP.filter(m => m[3] === k); return [p.reduce((a, m) => a + m[0], 0) / p.length, p.reduce((a, m) => a + m[1], 0) / p.length]; });
+  const idxOf = w => MAP.findIndex(m => m[2] === w);
+  const NB = { kat: ['hond', 'muis', 'paard'], moe: ['slaperig', 'uitgeput'] };
+  return {
+    dur: 14, year: 'VECTOREN',
+    title: 'Nummers worden betekenis',
+    txt: 'Elk nummer wordt omgezet in een lange lijst getallen: een vector. Woorden met een verwante betekenis krijgen vergelijkbare lijsten.',
+    fact: 'Embedding: de vector van een woord. In echte modellen telt hij duizenden getallen, hier tekenen we er twee als kaart.',
+    draw(ctx, t) {
+      // fase 1: één woord, één vector
+      const a1 = P(t, 0.3, 1.0) * (1 - P(t, 4.3, 5.0));
+      if (a1 > 0) {
+        chip(ctx, 'kat', -225, -10, { size: 26, c: C.cyan, a: a1 });
+        txt(ctx, 'nummer 8847', -225, 30, { size: 11, font: F.mono, c: C.amber, a: a1 * 0.8 });
+        arrow(ctx, -178, -10, -118, -10, C.ink, a1 * 0.6 * P(t, 1.0, 1.6));
+        const x0 = -95;
+        VK.forEach((v, k) => {
+          const g = eo(P(t, 1.5 + k * 0.06, 2.5 + k * 0.06)), val = v * (0.85 + 0.15 * Math.sin(t * 2.2 + k));
+          bars(ctx, x0 + k * 17, 40, [val], { w: 12, h: 100, g, a: a1, c: k % 3 === 0 ? C.amber : C.cyan });
+        });
+        txt(ctx, 'EEN LIJST GETALLEN = EEN VECTOR', x0 + 100, 62, { size: 11, font: F.mono, c: C.amber, a: a1 * P(t, 2.6, 3.2) * 0.85 });
+        txt(ctx, 'in echte modellen duizenden getallen', x0 + 100, 82, { size: 14, font: F.serif, st: 'italic', a: a1 * P(t, 3.0, 3.6) * 0.75 });
+      }
+      // fase 2: de kaart
+      const a2 = P(t, 4.8, 5.8);
+      if (a2 > 0) {
+        ctx.save(); ctx.globalAlpha = a2;
+        rr(ctx, -225, -150, 450, 300, 10); ctx.fillStyle = 'rgba(255,255,255,0.025)'; ctx.fill();
+        ctx.strokeStyle = 'rgba(238,241,247,0.16)'; ctx.lineWidth = 1; ctx.stroke(); ctx.restore();
+        txt(ctx, 'DE BETEKENISRUIMTE (HIER IN 2 DIMENSIES)', 0, -168, { size: 11, font: F.mono, c: C.amber, a: a2 * 0.8 });
+        cent.forEach((c, k) => {
+          const ga = P(t, 6.4, 8.0);
+          const g = ctx.createRadialGradient(c[0], c[1], 0, c[0], c[1], 78);
+          g.addColorStop(0, rgba(CL[k], 0.14 * ga)); g.addColorStop(1, rgba(CL[k], 0));
+          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(c[0], c[1], 78, 0, 6.2832); ctx.fill();
+        });
+        const hl = t < 10.8 ? 'kat' : 'moe', ha = t < 10.8 ? P(t, 8.4, 9.2) * (1 - P(t, 10.2, 10.8)) : P(t, 10.9, 11.6);
+        const hi = idxOf(hl);
+        if (ha > 0) {
+          NB[hl].forEach(n => {
+            const j = idxOf(n);
+            ctx.save(); ctx.globalAlpha = ha * 0.8; ctx.setLineDash([4, 5]); ctx.strokeStyle = CL[MAP[hi][3]]; ctx.lineWidth = 1.5;
+            ctx.beginPath(); ctx.moveTo(MAP[hi][0], MAP[hi][1]); ctx.lineTo(MAP[j][0], MAP[j][1]); ctx.stroke(); ctx.restore();
+          });
+          const pr = 12 + 5 * Math.sin(t * 5);
+          ctx.save(); ctx.globalAlpha = ha * 0.9; ctx.strokeStyle = C.ink; ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.arc(MAP[hi][0], MAP[hi][1], pr, 0, 6.2832); ctx.stroke(); ctx.restore();
+        }
+        MAP.forEach(([x, y, w, k], i) => {
+          const a = P(t, 5.6 + i * 0.16, 6.2 + i * 0.16);
+          const pop = back(a);
+          dot(ctx, x, y, 5 * pop, CL[k], a, 10);
+          txt(ctx, w, x, y - 16, { size: 14, font: F.serif, a: a * (w === hl && ha > 0 ? 1 : 0.85) });
+        });
+        const c1 = P(t, 8.6, 9.4) * (1 - P(t, 10.2, 10.8)), c2 = P(t, 11.0, 11.8);
+        txt(ctx, 'kat staat vlak bij hond, muis en paard', 0, 180, { size: 17, font: F.serif, st: 'italic', a: c1 });
+        txt(ctx, 'moe ligt dicht bij slaperig en uitgeput', 0, 180, { size: 17, font: F.serif, st: 'italic', a: c2 });
+      }
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   3. Volgorde toevoegen
+   -------------------------------------------------------------------------- */
+function scenePositie() {
+  const A = ['kat', 'jaagt', 'muis'], B = ['muis', 'jaagt', 'kat'];
+  const colOf = w => (w === 'kat' ? C.amber : w === 'muis' ? C.cyan : C.ink);
+  const sc = rng(5), SP = [];
+  for (let i = 0; i < 6; i++) SP.push([-130 + 260 * sc(), -145 + 105 * sc()]);
+  const rv = rng(9), TV = { kat: [], jaagt: [], muis: [] };
+  Object.keys(TV).forEach(k => { for (let i = 0; i < 7; i++) TV[k].push(0.2 + 0.7 * rv()); });
+  const posVal = (p, k) => 0.5 + 0.5 * Math.sin(p * (0.4 + 0.5 * k) + k * 0.7);
+  return {
+    dur: 12, year: 'POSITIE',
+    title: 'De volgorde erbij',
+    txt: 'Het model ziet alle woorden tegelijk. Daarom krijgt elk woord een eigen patroon voor zijn plaats in de zin erbij opgeteld.',
+    fact: 'Positie: "de kat jaagt op de muis" en "de muis jaagt op de kat" bevatten dezelfde woorden maar betekenen het tegenovergestelde.',
+    draw(ctx, t) {
+      // deel 1: dezelfde woorden, andere betekenis
+      const a1 = P(t, 0.3, 0.9) * (1 - P(t, 5.0, 5.6));
+      if (a1 > 0) {
+        const LA = rowX(ctx, A, 24, 22, 14), LB = rowX(ctx, B, 24, 22, 14);
+        const m = eio(P(t, 3.0, 4.2)), yA = -130, yB = -60;
+        const draws = [[A, LA, yA, 0], [B, LB, yB, 3]];
+        draws.forEach(([ws, Lr, y, o]) => ws.forEach((w, i) => {
+          const sp = SP[o + i], wob = Math.sin(t * 1.4 + o + i) * 6 * m;
+          const x = lerp(Lr.cx[i], sp[0], m) + wob, yy = lerp(y, sp[1], m) + wob * 0.6;
+          chip(ctx, w, x, yy, { size: 24, c: colOf(w), a: a1, w: Lr.ws[i] });
+        }));
+        const ma = a1 * P(t, 1.2, 2.0) * (1 - P(t, 2.8, 3.4));
+        txt(ctx, 'de kat vangt de muis', 170, yA, { size: 15, font: F.serif, st: 'italic', al: 'left', a: ma * 0.85 });
+        txt(ctx, 'de muis vangt de kat', 170, yB, { size: 15, font: F.serif, st: 'italic', al: 'left', a: ma * 0.85 });
+        txt(ctx, '≠', 0, -95, { size: 26, font: F.serif, c: C.amber, a: ma });
+        const na = a1 * P(t, 4.0, 4.8);
+        lines(ctx, ['Het model ziet alle woorden tegelijk.', 'Zonder extra info is de volgorde weg.'], 0, 20, 28, { size: 18, font: F.serif, a: na });
+      }
+      // deel 2: betekenis + plaats
+      const a2 = P(t, 5.8, 6.4);
+      if (a2 > 0) {
+        const W3 = ['kat', 'jaagt', 'muis'], CX = [-120, 40, 200];
+        const rows = [['BETEKENIS', -55, C.amber, 5.9], ['PLAATS', 40, C.cyan, 7.2], ['SAMEN', 140, C.green, 9.0]];
+        rows.forEach(([l, y, c, at]) => txt(ctx, l, -300, y - 24, { size: 10, font: F.mono, al: 'left', c, a: P(t, at, at + 0.6) * 0.85 }));
+        W3.forEach((w, i) => {
+          const x = CX[i], x0 = x - 47, a = P(t, 5.9 + i * 0.25, 6.5 + i * 0.25);
+          chip(ctx, w, x, -150, { size: 22, c: colOf(w), a });
+          bars(ctx, x0, -55, TV[w], { w: 10, h: 55, c: C.amber, a: P(t, 6.2 + i * 0.25, 6.8 + i * 0.25), g: eo(P(t, 6.2 + i * 0.25, 7.2 + i * 0.25)) });
+          const pa = P(t, 7.4 + i * 0.3, 8.0 + i * 0.3);
+          txt(ctx, '+', x, -28, { size: 22, font: F.mono, a: pa });
+          const pv = TV[w].map((_, k) => posVal(i, k));
+          bars(ctx, x0, 40, pv, { w: 10, h: 50, c: C.cyan, a: pa, g: eo(P(t, 7.4 + i * 0.3, 8.4 + i * 0.3)) });
+          txt(ctx, '#' + (i + 1), x + 62, 14, { size: 13, font: F.mono, c: C.cyan, a: pa });
+          const sa = P(t, 9.2 + i * 0.3, 9.8 + i * 0.3);
+          txt(ctx, '=', x, 62, { size: 22, font: F.mono, a: sa });
+          const sv = TV[w].map((v, k) => Math.min(1, (v + pv[k]) / 1.55));
+          bars(ctx, x0, 140, sv, { w: 10, h: 58, c: C.green, a: sa, g: eo(P(t, 9.2 + i * 0.3, 10.2 + i * 0.3)), glow: C.green });
+        });
+        txt(ctx, 'Nu weet elk woord ook waar het staat.', 0, 190, { size: 18, font: F.serif, st: 'italic', a: P(t, 10.6, 11.4) });
+      }
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   4. Vraag en sleutel
+   -------------------------------------------------------------------------- */
+function sceneVraag() {
+  const KEYS = ['lidwoord', 'dier', 'handeling', 'plaatswoord', 'lidwoord', 'voorwerp', 'verbinding', 'persoon', 'toestand'];
+  const rowY = i => -128 + i * 32;
+  const QX = -245;
+  return {
+    dur: 15, year: 'QUERY · KEY',
+    title: 'Vraag en sleutel',
+    txt: 'Elk woord stelt een vraag (query) en draagt een label (key). Passen vraag en label bij elkaar? Dan krijgt dat woord een hoge score.',
+    fact: 'Score: wiskundig is dit een inproduct van twee vectoren. Softmax maakt van alle scores kansen die samen 100% zijn.',
+    draw(ctx, t) {
+      // vraagknoop
+      const qa = P(t, 0.3, 1.2);
+      const pulse = 1 + 0.06 * Math.sin(t * 3);
+      ctx.save(); ctx.translate(QX, 0); ctx.scale(pulse * back(qa), pulse * back(qa));
+      chip(ctx, 'hij', 0, 0, { size: 30, c: C.amber, glow: 18, fa: 0.22, sa: 0.95, a: clamp01(qa) });
+      ctx.restore();
+      txt(ctx, 'VRAAG (QUERY)', QX, -52, { size: 11, font: F.mono, c: C.amber, a: P(t, 0.8, 1.5) * 0.9 });
+      lines(ctx, ['"Welk dier of welke', 'persoon ben ik?"'], QX, 52, 20, { size: 15, font: F.serif, st: 'italic', a: P(t, 1.2, 2.0) * 0.9 });
+
+      const mo = eio(P(t, 8.8, 10.6)), w1 = P(t, 5.2, 5.8);
+      txt(ctx, 'SLEUTEL (KEY)', 50, -162, { size: 11, font: F.mono, c: C.cyan, a: P(t, 1.9, 2.6) * 0.9 });
+      txt(ctx, 'SCORE', 140, -162, { size: 11, font: F.mono, c: C.ink, a: w1 * (1 - mo) * 0.7 });
+      txt(ctx, 'KANS', 140, -162, { size: 11, font: F.mono, c: C.amber, a: mo * 0.9 });
+
+      WORDS.forEach((w, i) => {
+        const y = rowY(i), ra = P(t, 1.9 + i * 0.3, 2.6 + i * 0.3);
+        const top = i === 1, dim = t > 11.2 && !top ? 1 - 0.55 * P(t, 11.2, 12) : 1;
+        const la = P(t, 5.2 + i * 0.15, 5.9 + i * 0.15);
+        // lijn van vraag naar woord
+        if (la > 0) {
+          const lw = lerp(0.8 + LOGITS[i] * 0.7, 0.8 + PROB[i] * 9, mo);
+          ctx.save(); ctx.globalAlpha = la * 0.8 * dim; ctx.strokeStyle = top ? C.amber : C.cyan; ctx.lineWidth = lw; ctx.lineCap = 'round';
+          if (top) { ctx.shadowColor = C.amber; ctx.shadowBlur = 14; }
+          ctx.beginPath(); ctx.moveTo(QX + 40, 0); ctx.quadraticCurveTo(-120, y * 0.4, -26, y); ctx.stroke(); ctx.restore();
+        }
+        txt(ctx, w, -20, y, { size: 19, font: F.serif, al: 'left', a: ra * dim, c: top && t > 11.2 ? C.amber : C.ink });
+        txt(ctx, KEYS[i], 50, y, { size: 11, font: F.mono, al: 'left', c: C.cyan, a: ra * dim * 0.85 });
+        if (la > 0) {
+          const grow = eo(P(t, 5.4 + i * 0.15, 6.4 + i * 0.15)), len = lerp(LOGITS[i] * 36, PROB[i] * 240, mo) * grow;
+          ctx.save(); ctx.globalAlpha = dim * ra; ctx.fillStyle = top ? C.amber : (mo > 0.5 ? C.cyan : rgba(C.cyan, 0.8));
+          rr(ctx, 140, y - 8, Math.max(len, 1), 16, 3); ctx.fill(); ctx.restore();
+          txt(ctx, LOGITS[i].toFixed(1).replace('.', ','), 140 + len + 8, y, { size: 12, font: F.mono, al: 'left', a: la * (1 - mo) * dim * 0.75 });
+          txt(ctx, Math.round(PROB[i] * 100) + '%', 140 + len + 8, y, { size: 12, font: F.mono, al: 'left', a: mo * dim * (top ? 1 : 0.8), c: top ? C.amber : C.ink });
+        }
+      });
+      if (t > 11.2) {
+        const a = P(t, 11.2, 12);
+        ctx.save(); ctx.globalAlpha = a; rr(ctx, -34, rowY(1) - 16, 375, 32, 8);
+        ctx.strokeStyle = C.amber; ctx.lineWidth = 1.5; ctx.stroke(); ctx.restore();
+      }
+      const n1 = P(t, 5.4, 6.2) * (1 - P(t, 8.4, 9.0)), n2 = P(t, 9.4, 10.2) * (1 - P(t, 12.4, 13.0)), n3 = P(t, 12.6, 13.4);
+      txt(ctx, 'Hoe beter vraag en sleutel passen, hoe hoger de score.', 0, 190, { size: 16, font: F.serif, st: 'italic', a: n1 });
+      txt(ctx, 'Softmax: alle scores worden kansen, samen 100%.', 0, 190, { size: 16, font: F.serif, st: 'italic', a: n2 });
+      txt(ctx, '"hij" kijkt vooral naar "kat".', 0, 190, { size: 16, font: F.serif, st: 'italic', c: C.amber, a: n3 });
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   5. Informatie mengen
+   -------------------------------------------------------------------------- */
+function sceneWaarde() {
+  const ROWS = [
+    ['kat', 0.60, C.amber, [0.9, 0.2, 0.7, 0.3, 0.8, 0.1]],
+    ['moe', 0.16, C.cyan, [0.2, 0.9, 0.3, 0.8, 0.1, 0.6]],
+    ['mat', 0.10, C.green, [0.1, 0.3, 0.2, 0.6, 0.5, 0.9]],
+    ['de rest', 0.14, C.grey, [0.3, 0.3, 0.3, 0.3, 0.3, 0.3]],
+  ];
+  const OLD = [0.25, 0.35, 0.2, 0.3, 0.25, 0.3];
+  const rowY = i => -110 + i * 58, RX = 175, RB = 55, RH = 80;
+  return {
+    dur: 14, year: 'VALUE',
+    title: 'Informatie mengen',
+    txt: 'Elk woord heeft ook een inhoud (value). "hij" neemt van elk woord een stukje over, precies zoveel als de kans die het net uitrekende.',
+    fact: 'Zo wordt "hij" meer dan een los woord: de vector bevat nu informatie over de kat. Dit gebeurt voor alle woorden tegelijk.',
+    draw(ctx, t) {
+      // links: hij, voor
+      const la = P(t, 0.3, 1.1);
+      chip(ctx, 'hij', -250, -75, { size: 26, c: C.amber, a: la });
+      bars(ctx, -285, 15, OLD, { w: 9, gap: 3, h: 55, c: C.grey, a: la });
+      lines(ctx, ['EERST: ALLEEN', 'WAT "HIJ" ZELF IS'], -250, 40, 14, { size: 10, font: F.mono, c: C.grey, a: la * 0.85 });
+      txt(ctx, 'INHOUD (VALUE)', -70, -150, { size: 11, font: F.mono, c: C.cyan, a: P(t, 1.8, 2.5) * 0.9 });
+
+      const grow = eio(P(t, 8.0, 10.4));
+      ROWS.forEach(([w, wt, col, v], i) => {
+        const y = rowY(i), ra = P(t, 1.9 + i * 0.9, 2.6 + i * 0.9);
+        const wa = P(t, 5.0 + i * 0.5, 5.7 + i * 0.5), sc = lerp(1, wt, eio(P(t, 5.6 + i * 0.5, 6.6 + i * 0.5)));
+        txt(ctx, w, -135, y, { size: 19, font: F.serif, al: 'left', a: ra, c: col });
+        bars(ctx, -70, y + 18, v, { w: 9, gap: 3, h: 44 * sc, c: col, a: ra });
+        txt(ctx, '× ' + Math.round(wt * 100) + '%', 10, y, { size: 15, font: F.mono, al: 'left', c: col, a: wa });
+        // stroom naar resultaat
+        const fl = P(t, 7.4, 8.0) * (1 - P(t, 11.0, 11.6));
+        if (fl > 0) {
+          const n = Math.max(1, Math.round(wt * 14));
+          for (let k = 0; k < n; k++) {
+            const s = (t * 0.6 + k / n + i * 0.17) % 1, e = eio(s);
+            dot(ctx, lerp(75, RX - 14, e), lerp(y, RB - 40, e) + Math.sin(s * 6.28 + k) * 4, 2.6, col, fl * Math.sin(s * 3.14), 8);
+          }
+        }
+      });
+
+      // rechts: hij, na
+      const ra = P(t, 7.0, 7.8);
+      const cg = P(t, 10.4, 11.4);
+      chip(ctx, 'hij', RX + 55, -75, { size: 26, c: C.amber, a: ra, glow: 18 * cg, fa: 0.14 + 0.12 * cg });
+      txt(ctx, '=', RX - 40, -10, { size: 28, font: F.mono, a: ra * 0.7 });
+      for (let k = 0; k < 6; k++) {
+        let base = RB;
+        ROWS.forEach(([, wt, col, v]) => {
+          const h = wt * v[k] * RH * grow;
+          if (h > 0.4) { ctx.fillStyle = col; ctx.globalAlpha = ra; rr(ctx, RX + k * 19, base - h, 14, h, 1.5); ctx.fill(); }
+          base -= h;
+        });
+        ctx.globalAlpha = 1;
+      }
+      lines(ctx, ['DAARNA: "HIJ" MET', 'INHOUD VAN DE ANDERE'], RX + 55, RB + 24, 14, { size: 10, font: F.mono, c: C.amber, a: ra * 0.9 });
+      txt(ctx, 'Nu weet "hij": ik ben waarschijnlijk de kat.', 0, 150, { size: 20, font: F.serif, st: 'italic', a: P(t, 11.4, 12.4) });
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   6. Meerdere koppen
+   -------------------------------------------------------------------------- */
+function sceneKoppen() {
+  const H = [
+    { t: 'KOP 1 · WIE?', c: C.amber, arcs: [[7, 1, 0.95], [7, 8, 0.25]] },
+    { t: 'KOP 2 · WAAR?', c: C.cyan, arcs: [[2, 5, 0.85], [2, 3, 0.5], [3, 5, 0.3]] },
+    { t: 'KOP 3 · WAAROM?', c: C.green, arcs: [[7, 8, 0.85], [6, 8, 0.6], [2, 6, 0.3]] },
+    { t: 'KOP 4 · BUURWOORD', c: C.violet, arcs: [[1, 0, 0.6], [2, 1, 0.6], [3, 2, 0.6], [4, 3, 0.6], [5, 4, 0.6], [6, 5, 0.6], [7, 6, 0.6], [8, 7, 0.6]] },
+  ];
+  const PW = 290, PH = 150;
+  return {
+    dur: 14, year: 'KOPPEN',
+    title: 'Meerdere koppen',
+    txt: 'Eén keer kijken is niet genoeg. Het model doet het tegelijk met tientallen "koppen", en elke kop let op iets anders.',
+    fact: 'GPT-3: 96 koppen in elke laag. Wat elke kop precies doet, leert het model zelf tijdens het trainen.',
+    draw(ctx, t) {
+      font(ctx, 12.5, F.serif);
+      const gap = 7, ws = WORDS.map(w => ctx.measureText(w).width);
+      const tot = ws.reduce((a, b) => a + b, 0) + gap * 8, k = Math.min(1, (PW - 28) / tot);
+      H.forEach((h, n) => {
+        const x0 = n % 2 ? 10 : -300, y0 = n < 2 ? -232 : -62;
+        const at = 0.6 + n * 2.2, pa = P(t, at, at + 0.8);
+        if (pa <= 0) return;
+        ctx.save(); ctx.globalAlpha = pa; rr(ctx, x0, y0, PW, PH, 10);
+        ctx.fillStyle = 'rgba(255,255,255,0.03)'; ctx.fill(); ctx.strokeStyle = rgba(h.c, 0.35 + 0.4 * P(t, 10, 11)); ctx.lineWidth = 1.2; ctx.stroke(); ctx.restore();
+        txt(ctx, h.t, x0 + 12, y0 + 16, { size: 11, font: F.mono, al: 'left', c: h.c, a: pa });
+        let x = x0 + 14; const cx = [];
+        ws.forEach(w => { cx.push(x + w * k / 2); x += (w + gap) * k; });
+        const by = y0 + 128;
+        h.arcs.forEach(([a, b, wt], j) => {
+          const g = eo(P(t, at + 0.8 + j * 0.25, at + 1.8 + j * 0.25));
+          if (g <= 0) return;
+          const dx = Math.abs(cx[b] - cx[a]), qy = by - 16 - dx * 0.55 - 6;
+          const ex = lerp(cx[a], cx[b], g), steps = 18;
+          ctx.save(); ctx.globalAlpha = pa * (0.3 + 0.7 * wt); ctx.strokeStyle = h.c; ctx.lineWidth = 0.8 + 6 * wt; ctx.lineCap = 'round';
+          ctx.beginPath();
+          for (let s = 0; s <= steps; s++) { const [px, py] = qpt(cx[a], by - 16, (cx[a] + cx[b]) / 2, qy, cx[b], by - 16, g * s / steps); s ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+          ctx.stroke(); ctx.restore();
+          if (g >= 1) { const [px, py] = qpt(cx[a], by - 16, (cx[a] + cx[b]) / 2, qy, cx[b], by - 16, (t * 0.5 + j * 0.2) % 1); dot(ctx, px, py, 2.4, '#fff', pa * 0.85, 6); }
+        });
+        WORDS.forEach((w, i) => {
+          const hot = h.arcs.some(a => a[0] === i || a[1] === i);
+          txt(ctx, w, cx[i], by, { size: 12.5, font: F.serif, a: pa * (hot ? 1 : 0.5) });
+        });
+      });
+      txt(ctx, 'Elke kop vindt een ander soort verband.', 0, 135, { size: 19, font: F.serif, a: P(t, 9.4, 10.4) });
+      txt(ctx, 'De uitkomsten worden samengevoegd tot één beeld.', 0, 165, { size: 15, font: F.serif, st: 'italic', c: C.amber, a: P(t, 10.8, 11.8) });
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   7. Lagen
+   -------------------------------------------------------------------------- */
+function sceneLagen() {
+  const BX = [-215, -75, 65, 225], BW = 92;
+  const ST = [['"hij" is nog', 'een los woord'], ['"hij" is een', 'persoon'], ['"hij" is de kat,', 'en die is moe'], ['klaar: het volgende', 'woord is "was"']];
+  const LAB = ['LAAG 1', 'LAAG 2', 'LAAG 3', 'LAAG 96'];
+  const pts = [[-300, -15]];
+  BX.forEach(bx => { pts.push([bx - BW / 2 - 18, -15], [bx, -52], [bx, 22], [bx + BW / 2 + 18, -15]); });
+  pts.push([310, -15]);
+  const segLen = [], cum = [0]; let tot = 0;
+  for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); segLen.push(d); tot += d; cum.push(tot); }
+  function at(f) {
+    let d = f * tot, i = 0;
+    while (i < segLen.length - 1 && d > segLen[i]) { d -= segLen[i]; i++; }
+    const s = segLen[i] ? d / segLen[i] : 0;
+    return [lerp(pts[i][0], pts[i + 1][0], s), lerp(pts[i][1], pts[i + 1][1], s), i];
+  }
+  return {
+    dur: 15, year: 'LAGEN',
+    title: 'Laag op laag',
+    txt: 'Een transformer stapelt dit blok tientallen keren. Eerst kijken naar andere woorden, dan nadenken, steeds dieper.',
+    fact: 'GPT-3 heeft 96 lagen. De eerste lagen leren grammatica, latere lagen verbanden en betekenis. Dat leert het model zelf.',
+    draw(ctx, t) {
+      txt(ctx, 'EEN BLOK = KIJKEN (ATTENTION) + NADENKEN (REKENNETWERK)', 0, -222, { size: 11, font: F.mono, c: C.amber, a: P(t, 0.3, 1.0) * 0.85 });
+      const f = eio(P(t, 1.6, 12.0)), [px, py, seg] = at(f);
+      BX.forEach((bx, b) => {
+        const ba = P(t, 0.5 + b * 0.35, 1.2 + b * 0.35);
+        ctx.save(); ctx.globalAlpha = ba;
+        rr(ctx, bx - BW / 2, -90, BW, 160, 10); ctx.fillStyle = 'rgba(255,255,255,0.03)'; ctx.fill();
+        ctx.strokeStyle = 'rgba(238,241,247,0.2)'; ctx.lineWidth = 1.2; ctx.stroke();
+        const i0 = 1 + b * 4, inA = Math.hypot(px - bx, py + 52) < 24, inM = Math.hypot(px - bx, py - 22) < 24;
+        [[-82, 'ATTENTION', C.cyan, inA, -52], [-8, 'REKENNETWERK', C.amber, inM, 22]].forEach(([yy, l, c, on, cy]) => {
+          rr(ctx, bx - BW / 2 + 7, yy, BW - 14, 60, 7);
+          ctx.fillStyle = rgba(c, on ? 0.3 : 0.1); ctx.fill(); ctx.strokeStyle = rgba(c, on ? 1 : 0.5); ctx.lineWidth = on ? 2 : 1.2; ctx.stroke();
+        });
+        ctx.restore();
+        txt(ctx, 'ATTENTION', bx, -52, { size: 9.5, font: F.mono, c: C.cyan, a: ba });
+        txt(ctx, 'REKENNETWERK', bx, 22, { size: 9.5, font: F.mono, c: C.amber, a: ba });
+        txt(ctx, LAB[b], bx, 92, { size: 11, font: F.mono, c: C.ink, a: ba * 0.7 });
+        // restverbinding
+        ctx.save(); ctx.globalAlpha = ba * 0.4; ctx.setLineDash([4, 5]); ctx.strokeStyle = C.cyan; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(bx - BW / 2 - 18, -15); ctx.quadraticCurveTo(bx, -195, bx + BW / 2 + 18, -15); ctx.stroke(); ctx.restore();
+        // toestand van "hij"
+        const ex = cum[i0 + 3] / tot, sa = P(f, ex - 0.03, ex + 0.01);
+        lines(ctx, ST[b], bx, 118, 18, { size: 13, font: F.serif, st: 'italic', a: sa * ba, c: b === 3 ? C.amber : C.ink });
+      });
+      txt(ctx, 'RESTVERBINDING: INFO LOOPT OOK ER OMHEEN', BX[0], -130, { size: 9, font: F.mono, c: C.cyan, a: P(t, 1.5, 2.3) * 0.7 });
+      txt(ctx, '· · ·', 145, -15, { size: 20, font: F.mono, c: C.ink, a: P(t, 1.2, 2) * 0.7 });
+      // spoor
+      if (f > 0) {
+        ctx.save(); ctx.strokeStyle = rgba(C.amber, 0.35); ctx.lineWidth = 2; ctx.lineJoin = 'round';
+        ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i <= seg; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+        ctx.lineTo(px, py); ctx.stroke(); ctx.restore();
+        // pakketje: een vector
+        const stage = f * 6;
+        const vals = [0, 1, 2, 3, 4].map(k => 0.35 + 0.65 * Math.abs(Math.sin(k * 1.3 + stage * 1.7)));
+        ctx.save(); ctx.globalAlpha = 1;
+        rr(ctx, px - 20, py - 20, 40, 40, 8); ctx.fillStyle = 'rgba(6,7,12,0.85)'; ctx.fill(); ctx.strokeStyle = C.amber; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.restore();
+        bars(ctx, px - 14, py + 12, vals, { w: 4, gap: 2, h: 22, c: C.amber, glow: C.amber });
+      }
+      txt(ctx, 'hij', px, py - 30, { size: 14, font: F.serif, c: C.amber, a: P(t, 1.6, 2.2) });
+      lines(ctx, ['GPT-3 stapelt 96 van zulke lagen.', 'Alle woorden doen dit tegelijk; hier volgen we er één.'], 0, 172, 24, { size: 16, font: F.serif, st: 'italic', a: P(t, 12.2, 13.2) });
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   8. Het volgende woord kiezen
+   -------------------------------------------------------------------------- */
+function sceneKiezen() {
+  const CAND = [['was', 71], ['is', 14], ['werd', 7], ['bleek', 4], ['leek', 2]];
+  const SEGW = [71, 14, 7, 4, 2, 2], SEGC = [C.amber, C.cyan, C.violet, C.green, C.ink, C.grey];
+  const BASE = 'De kat zat op de mat omdat hij moe';
+  const r = rng(13), GH = []; for (let i = 0; i < 36; i++) GH.push([r(), r() * 6.28]);
+  const rowY = i => -112 + i * 34, SX = -230, SW = 460, SY = 128;
+  const TARGET = SX + SW * (35.5 / 100);
+  return {
+    dur: 14, year: 'KIEZEN',
+    title: 'Het volgende woord kiezen',
+    txt: 'De eindvector van het laatste woord wordt vergeleken met alle woorden die het model kent. Zo ontstaat een kans voor elk woord.',
+    fact: 'Temperatuur: het model kiest niet altijd de koploper. Een beetje dobbelen maakt antwoorden gevarieerder, minder saai.',
+    draw(ctx, t) {
+      // zin
+      const x0 = -215, Ys = -205;
+      font(ctx, 22, F.serif);
+      const bw = ctx.measureText(BASE).width, sp = ctx.measureText(' ').width, ww = ctx.measureText('was').width;
+      const fly = eio(P(t, 11.0, 12.0)), landed = t >= 12.0;
+      txt(ctx, BASE, x0, Ys, { size: 22, font: F.serif, al: 'left' });
+      if (!landed) {
+        const bl = Math.floor(t * 2.2) % 2 === 0;
+        if (fly === 0 && bl) { ctx.fillStyle = C.amber; ctx.fillRect(x0 + bw + sp, Ys + 4, 36, 2); }
+      } else txt(ctx, 'was', x0 + bw + sp, Ys, { size: 22, font: F.serif, al: 'left', c: C.amber });
+      if (fly > 0 && !landed) txt(ctx, 'was', lerp(TARGET, x0 + bw + sp + ww / 2, fly), lerp(SY, Ys, fly), { size: lerp(15, 22, fly), font: F.serif, c: C.amber, glow: C.amber });
+
+      // eindvector
+      const va = P(t, 0.4, 1.2);
+      const vals = [0.7, 0.3, 0.9, 0.5, 0.2, 0.8, 0.4, 0.6].map((v, k) => v * (0.9 + 0.1 * Math.sin(t * 2 + k)));
+      bars(ctx, -300, 10, vals, { w: 9, gap: 4, h: 80, c: C.amber, a: va, g: eo(P(t, 0.5, 1.5)) });
+      lines(ctx, ['EINDVECTOR', 'VAN "MOE"'], -249, 36, 14, { size: 10, font: F.mono, c: C.amber, a: va * 0.85 });
+      arrow(ctx, -190, -35, -112, -35, C.ink, P(t, 2.0, 2.6) * 0.6 * (1 - P(t, 5.8, 6.4)));
+      lines(ctx, ['ELK WOORD', 'KRIJGT EEN SCORE'], -150, -62, 13, { size: 9, font: F.mono, c: C.ink, a: P(t, 2.2, 2.8) * (1 - P(t, 5.4, 6.0)) * 0.7 });
+      // alle woorden: scores
+      const ga = P(t, 2.6, 3.2) * (1 - P(t, 5.2, 6.0));
+      if (ga > 0) {
+        for (let i = 0; i < GH.length; i++) {
+          const wd = 20 + 170 * Math.abs(Math.sin(GH[i][1] + t * (1.5 + GH[i][0] * 2)) * GH[i][0]);
+          ctx.fillStyle = rgba(C.cyan, 0.45 * ga); ctx.fillRect(-80, -125 + i * 4.8, wd, 2.4);
+        }
+        txt(ctx, 'ALLE 100.000 WOORDEN', -80, -143, { size: 10, font: F.mono, al: 'left', c: C.cyan, a: ga * 0.8 });
+      }
+      // kansen
+      txt(ctx, 'KANS OP HET VOLGENDE WOORD', -60, -150, { size: 11, font: F.mono, al: 'left', c: C.ink, a: P(t, 5.4, 6.0) * 0.5 });
+      CAND.forEach(([w, p], i) => {
+        const a = P(t, 5.4 + i * 0.25, 6.0 + i * 0.25), g = eo(P(t, 5.6 + i * 0.25, 6.8 + i * 0.25));
+        const top = i === 0, y = rowY(i);
+        txt(ctx, w, -60, y, { size: 22, font: F.serif, al: 'left', a, c: top && t > 9.6 ? C.amber : C.ink });
+        ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = top ? C.amber : C.cyan; rr(ctx, 40, y - 9, Math.max(p * 2.6 * g, 0.5), 18, 4); ctx.fill(); ctx.restore();
+        txt(ctx, p + '%', 40 + p * 2.6 * g + 10, y, { size: 14, font: F.mono, al: 'left', a: a * 0.75 });
+      });
+      txt(ctx, 'en 99.995 andere woorden', -60, rowY(5), { size: 14, font: F.serif, st: 'italic', al: 'left', a: P(t, 6.8, 7.4) * 0.55 });
+
+      // dobbelen
+      const sa = P(t, 7.4, 8.2);
+      if (sa > 0) {
+        let x = SX;
+        SEGW.forEach((p, i) => {
+          const w = SW * p / 100;
+          ctx.save(); ctx.globalAlpha = sa * (t > 10.8 && i > 0 ? 0.35 : 1); rr(ctx, x + 1, SY - 14, Math.max(w - 2, 1), 28, 4);
+          ctx.fillStyle = rgba(SEGC[i], 0.55); ctx.fill(); ctx.restore();
+          if (i < 3) txt(ctx, CAND[i][0], x + w / 2, SY + 30, { size: 12, font: F.mono, a: sa * 0.65 });
+          x += w;
+        });
+        txt(ctx, 'DE DOBBELSTEEN: GEWOGEN NAAR KANS', SX, SY - 34, { size: 10, font: F.mono, al: 'left', c: C.amber, a: sa * 0.8 });
+        const pa = P(t, 8.4, 8.8) * (1 - P(t, 11.0, 11.4));
+        if (pa > 0) {
+          const e = eio(P(t, 8.6, 10.8)), osc = SX + SW / 2 + Math.sin(t * 9) * (SW / 2 - 6);
+          const px = lerp(osc, TARGET, e);
+          ctx.save(); ctx.globalAlpha = pa; ctx.fillStyle = C.ink; ctx.shadowColor = C.ink; ctx.shadowBlur = 10;
+          ctx.beginPath(); ctx.moveTo(px, SY - 18); ctx.lineTo(px - 7, SY - 30); ctx.lineTo(px + 7, SY - 30); ctx.closePath(); ctx.fill(); ctx.restore();
+        }
+      }
+      txt(ctx, 'Meestal wint de koploper, soms niet.', 0, 188, { size: 16, font: F.serif, st: 'italic', a: P(t, 9.8, 10.6) * (1 - P(t, 12.6, 13.2)) });
+      txt(ctx, 'Zo komt er één woord bij.', 0, 188, { size: 16, font: F.serif, st: 'italic', c: C.amber, a: P(t, 12.6, 13.2) });
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   9. Woord voor woord
+   -------------------------------------------------------------------------- */
+function sceneLoop() {
+  const GEN = ['was', '.', 'Hij', 'ging', 'slapen', '.'];
+  const TOK = WORDS.concat(GEN);
+  const T0 = 2.2, STEP = 1.9, BXY = [0, -100];
+  return {
+    dur: 15, year: 'LOOP',
+    title: 'Woord voor woord',
+    txt: 'Het nieuwe woord wordt achteraan toegevoegd en de hele zin gaat opnieuw door het model. Zo ontstaat een heel antwoord.',
+    fact: 'Daarom lijkt een chatbot te "typen": hij heeft het volgende woord pas als het vorige klaar is.',
+    draw(ctx, t) {
+      font(ctx, 17, F.serif);
+      const pos = []; let x = 0, line = 0;
+      TOK.forEach(l => {
+        const w = ctx.measureText(l).width + 16;
+        if (x + w > 570 && x > 0) { x = 0; line++; }
+        pos.push([-285 + x + w / 2, 55 + line * 44, w]); x += w + 6;
+      });
+      const landed = k => t >= T0 + k * STEP + 1.35;
+      let n = WORDS.length; GEN.forEach((_, k) => { if (landed(k)) n++; });
+      // doos
+      const stepK = Math.floor((t - T0) / STEP), u = (t - T0 - stepK * STEP) / 0.8;
+      const active = stepK >= 0 && stepK < GEN.length && u >= 0 && u < 1.6 ? clamp01(Math.sin(clamp01(u / 1.6) * 3.14) * 1.4) : 0;
+      ctx.save(); rr(ctx, BXY[0] - 120, BXY[1] - 32, 240, 64, 12);
+      ctx.fillStyle = rgba(C.amber, 0.06 + 0.2 * active); ctx.shadowColor = C.amber; ctx.shadowBlur = 24 * active; ctx.fill();
+      ctx.shadowBlur = 0; ctx.strokeStyle = rgba(C.amber, 0.5 + 0.5 * active); ctx.lineWidth = 1.6; ctx.stroke(); ctx.restore();
+      txt(ctx, 'TRANSFORMER', BXY[0], BXY[1] - 4, { size: 16, font: F.mono, c: C.amber, a: P(t, 0.3, 1.0) });
+      txt(ctx, 'het hele model', BXY[0], BXY[1] + 17, { size: 12, font: F.serif, st: 'italic', a: P(t, 0.6, 1.2) * 0.6 });
+      txt(ctx, 'ELKE STAP: ALLE ' + n + ' WOORDEN IN, 1 NIEUW WOORD ERUIT', 0, -160, { size: 11, font: F.mono, c: C.ink, a: P(t, 1.2, 2.0) * 0.7 });
+      // balk met woorden
+      TOK.forEach((w, i) => {
+        const [cx, cy, cw] = pos[i];
+        if (i < WORDS.length) {
+          chip(ctx, w, cx, cy, { size: 17, c: C.cyan, a: P(t, 0.4 + i * 0.08, 0.9 + i * 0.08), w: cw });
+        } else {
+          const k = i - WORDS.length, ts = T0 + k * STEP;
+          if (t < ts + 0.75) return;
+          const fl = P(t, ts + 0.75, ts + 1.35);
+          if (fl < 1) {
+            const [fx, fy] = qpt(BXY[0] + 125, BXY[1], 260, 20, cx, cy, eio(fl));
+            chip(ctx, w, fx, fy, { size: 17, c: C.amber, glow: 16, fa: 0.3, w: cw });
+          } else {
+            const lt = t - (ts + 1.35), pop = 1 + 0.12 * Math.max(0, 1 - lt * 3);
+            ctx.save(); ctx.translate(cx, cy); ctx.scale(pop, pop);
+            chip(ctx, w, 0, 0, { size: 17, c: C.amber, fa: 0.2, w: cw, glow: lt < 0.4 ? 14 : 0 });
+            ctx.restore();
+          }
+        }
+      });
+      // stralen: alles de doos in
+      if (stepK >= 0 && stepK < GEN.length && u >= 0 && u < 1) {
+        const a = Math.sin(u * 3.14);
+        for (let i = 0; i < n; i++) {
+          const [cx, cy] = pos[i], bx = -100 + 200 * (i / Math.max(1, n - 1));
+          ctx.save(); ctx.globalAlpha = a * 0.4; ctx.strokeStyle = C.cyan; ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(cx, cy - 16); ctx.lineTo(bx, BXY[1] + 32); ctx.stroke(); ctx.restore();
+          const [dx, dy] = [lerp(cx, bx, eio(u)), lerp(cy - 16, BXY[1] + 32, eio(u))];
+          dot(ctx, dx, dy, 2.2, '#fff', a * 0.9, 6);
+        }
+      }
+      txt(ctx, 'Zo schrijft het model een hele alinea: telkens één woord, telkens opnieuw.', 0, 180, { size: 16, font: F.serif, st: 'italic', a: P(t, 12.8, 13.8) });
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   10. Leren
+   -------------------------------------------------------------------------- */
+function sceneLeren() {
+  const R = [['was', 4, 80], ['werd', 12, 9], ['fiets', 24, 2], ['regen', 20, 1]];
+  const rd = rng(17), DIAL = [];
+  for (let i = 0; i < 24; i++) DIAL.push([rd() * 6.28, (rd() - 0.5) * 4]);
+  const rn = rng(23), NZ = []; for (let i = 0; i < 80; i++) NZ.push(rn() - 0.5);
+  const CX0 = -280, CX1 = 280, CY = 195, CH = 100;
+  const loss = s => 0.1 + 0.9 * Math.exp(-3.4 * s) + NZ[Math.min(79, Math.floor(s * 79))] * 0.22 * (1 - s) ;
+  return {
+    dur: 15, year: 'LEREN',
+    title: 'Hoe het model leert',
+    txt: 'Het model oefent met echte teksten: raad het volgende woord, kijk of het klopt, en draai aan de knoppen. Biljoenen keren.',
+    fact: 'Parameters: de knoppen van het model. GPT-3 heeft er 175 miljard, ze beginnen willekeurig en worden stap voor stap beter.',
+    draw(ctx, t) {
+      const g = eio(P(t, 3.2, 11.5));
+      // voorbeeldzin
+      const sa = P(t, 0.3, 1.0);
+      txt(ctx, 'UIT EEN ECHTE TEKST', 0, -228, { size: 10, font: F.mono, c: C.amber, a: sa * 0.8 });
+      font(ctx, 22, F.serif);
+      const bw = ctx.measureText('De kat zat op de mat omdat hij moe ').width, tw = ctx.measureText('De kat zat op de mat omdat hij moe was').width;
+      const x0 = -tw / 2;
+      txt(ctx, 'De kat zat op de mat omdat hij moe', x0, -200, { size: 22, font: F.serif, al: 'left', a: sa });
+      const ra = P(t, 1.6, 2.4);
+      if (ra > 0) txt(ctx, 'was', x0 + bw, -200, { size: 22, font: F.serif, al: 'left', c: C.green, a: ra, glow: C.green, gb: 10 });
+      else if (Math.floor(t * 2.2) % 2 === 0) { ctx.fillStyle = C.amber; ctx.fillRect(x0 + bw, -194, 36, 2); }
+      txt(ctx, '← het juiste woord', x0 + bw + ctx.measureText('was').width + 12, -200, { size: 12, font: F.mono, al: 'left', c: C.green, a: ra * 0.8 });
+
+      // voorspelling
+      const pa = P(t, 2.0, 2.8);
+      txt(ctx, 'WAT HET MODEL VOORSPELT', -300, -165, { size: 10, font: F.mono, al: 'left', c: C.ink, a: pa * 0.55 });
+      R.forEach(([w, s, e], i) => {
+        const y = -135 + i * 32, p = lerp(s, e, g);
+        const ok = i === 0;
+        txt(ctx, w, -300, y, { size: 19, font: F.serif, al: 'left', a: pa, c: ok ? C.green : C.ink });
+        ctx.save(); ctx.globalAlpha = pa; ctx.fillStyle = ok ? C.green : C.cyan; rr(ctx, -225, y - 8, Math.max(p * 1.7, 1), 16, 3); ctx.fill(); ctx.restore();
+        txt(ctx, Math.round(p) + '%', -225 + p * 1.7 + 8, y, { size: 12, font: F.mono, al: 'left', a: pa * 0.75 });
+      });
+      const err = Math.round(100 - lerp(4, 80, g));
+      txt(ctx, 'FOUT: ' + err + '%', -300, 4, { size: 15, font: F.mono, al: 'left', c: g < 0.5 ? C.red : C.amber, a: pa });
+
+      // knoppen
+      const da = P(t, 2.6, 3.4);
+      txt(ctx, 'DE KNOPPEN (PARAMETERS) · 175 MILJARD', 30, -165, { size: 10, font: F.mono, al: 'left', c: C.amber, a: da * 0.8 });
+      DIAL.forEach(([a0, d], i) => {
+        const x = 55 + (i % 6) * 45, y = -135 + Math.floor(i / 6) * 38;
+        const ang = a0 + g * d + 0.12 * Math.sin(t * 2.2 + i) * (t > 3.2 && t < 12 ? 1 : 0);
+        const hot = t > 3.2 && t < 12 && ((t * 0.85 + i * 0.037) % 1) > 0.8;
+        ctx.save(); ctx.globalAlpha = da;
+        ctx.strokeStyle = hot ? C.amber : 'rgba(238,241,247,0.45)'; ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.arc(x, y, 13, 0, 6.2832); ctx.stroke();
+        ctx.lineWidth = 2.2; ctx.strokeStyle = hot ? C.amber : C.ink; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(ang) * 11, y + Math.sin(ang) * 11); ctx.stroke();
+        ctx.restore();
+      });
+      // terugrekenen: fout stroomt naar de knoppen
+      const fl = t > 3.2 && t < 12 ? 1 : 0;
+      if (fl) {
+        for (let k = 0; k < 4; k++) {
+          const s = ((t * 0.85 + k / 4) % 1), e = eio(s);
+          dot(ctx, lerp(-20, 22, e), lerp(-70, -105, e) + Math.sin(s * 6.28) * 5, 2.8, C.red, Math.sin(s * 3.14) * 0.9, 8);
+        }
+        txt(ctx, 'bijstellen', 0, -40, { size: 10, font: F.mono, c: C.red, a: 0.7 });
+      }
+
+      // foutcurve
+      const ca = P(t, 3.0, 3.8), s1 = P(t, 3.2, 12.0);
+      ctx.save(); ctx.globalAlpha = ca; ctx.strokeStyle = 'rgba(238,241,247,0.25)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(CX0, CY - CH - 8); ctx.lineTo(CX0, CY); ctx.lineTo(CX1, CY); ctx.stroke(); ctx.restore();
+      txt(ctx, 'FOUT', CX0 + 8, CY - CH - 8, { size: 10, font: F.mono, al: 'left', c: C.red, a: ca * 0.85 });
+      txt(ctx, 'AANTAL VOORBEELDEN →', CX1, CY + 14, { size: 10, font: F.mono, al: 'right', a: ca * 0.55 });
+      if (s1 > 0) {
+        ctx.save(); ctx.strokeStyle = C.red; ctx.lineWidth = 2.2; ctx.lineJoin = 'round'; ctx.shadowColor = C.red; ctx.shadowBlur = 8;
+        ctx.beginPath();
+        const N = 80;
+        for (let i = 0; i <= N * s1; i++) { const s = i / N, x = lerp(CX0, CX1, s), y = CY - loss(s) * CH; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+        ctx.stroke(); ctx.restore();
+        const s = s1, ex = lerp(CX0, CX1, s), ey = CY - loss(s) * CH;
+        dot(ctx, ex, ey, 4, '#fff', 1, 10);
+      }
+      lines(ctx, ['Na biljoenen woorden', 'raadt het model goed.'], 165, 122, 22, { size: 16, font: F.serif, st: 'italic', c: C.amber, a: P(t, 12.4, 13.4) });
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   11. Samengevat
+   -------------------------------------------------------------------------- */
+function sceneSlot() {
+  const B = [
+    ['1 · Tokens', 'tekst wordt nummers'], ['2 · Vectoren', 'nummers worden betekenis'], ['3 · Positie', 'volgorde erbij'],
+    ['4 · Attention', 'woorden kijken naar elkaar'], ['5 · Lagen', 'dat tientallen keren'], ['6 · Kiezen', 'kansen, dan één woord'],
+  ];
+  const BWD = 180, BH = 84, GAP = 28, X0 = -(3 * BWD + 2 * GAP) / 2;
+  const bx = i => X0 + (i % 3) * (BWD + GAP), by = i => (i < 3 ? -170 : -40);
+  const cols = [C.cyan, C.violet, C.cyan, C.amber, C.green, C.amber];
+  return {
+    dur: 13, year: 'SAMEN',
+    title: 'De transformer in één blik',
+    txt: 'Tekst in stukjes, stukjes naar betekenis, woorden die naar elkaar kijken, laag op laag, en dan één woord kiezen. Herhaal.',
+    fact: 'Transformer: 2017, Google, "Attention Is All You Need". De T in GPT staat voor transformer.',
+    draw(ctx, t) {
+      B.forEach(([a, b], i) => {
+        const at = 0.5 + i * 1.2, ba = P(t, at, at + 0.7), x = bx(i), y = by(i), c = cols[i];
+        const lit = ba > 0 && t < at + 1.4 ? 1 : 0;
+        ctx.save(); ctx.globalAlpha = ba; rr(ctx, x, y, BWD, BH, 12);
+        ctx.fillStyle = rgba(c, 0.1 + 0.12 * lit); ctx.shadowColor = c; ctx.shadowBlur = 18 * lit; ctx.fill(); ctx.shadowBlur = 0;
+        ctx.strokeStyle = rgba(c, 0.75); ctx.lineWidth = 1.4; ctx.stroke(); ctx.restore();
+        txt(ctx, a, x + BWD / 2, y + 32, { size: 20, font: F.serif, a: ba });
+        txt(ctx, b, x + BWD / 2, y + 60, { size: 12.5, font: F.sans, c: C.ink, a: ba * 0.7 });
+        if (i % 3 < 2) arrow(ctx, x + BWD + 4, y + BH / 2, x + BWD + GAP - 4, y + BH / 2, C.ink, ba * 0.55);
+      });
+      // verbinding van vak 3 naar vak 4
+      const ca = P(t, 3.8, 4.4);
+      if (ca > 0) {
+        const x3 = bx(2) + BWD / 2, x4 = bx(3) + BWD / 2, ys = by(2) + BH, ye = by(3);
+        ctx.save(); ctx.globalAlpha = ca * 0.55; ctx.strokeStyle = C.ink; ctx.fillStyle = C.ink; ctx.lineWidth = 1.6; ctx.lineJoin = 'round';
+        ctx.beginPath(); ctx.moveTo(x3, ys + 2); ctx.lineTo(x3, (ys + ye) / 2); ctx.lineTo(x4, (ys + ye) / 2); ctx.lineTo(x4, ye - 8); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x4, ye - 2); ctx.lineTo(x4 - 5, ye - 11); ctx.lineTo(x4 + 5, ye - 11); ctx.closePath(); ctx.fill(); ctx.restore();
+      }
+      txt(ctx, 'Dan begint het weer bij stap 1, voor het volgende woord.', 0, 70, { size: 15, font: F.serif, st: 'italic', c: C.amber, a: P(t, 7.0, 8.0) });
+      txt(ctx, 'Dat is een transformer.', 0, 122, { size: 40, font: F.serif, a: P(t, 8.4, 9.6) });
+      txt(ctx, 'Zo schrijven ChatGPT, Claude en Gemini elk antwoord: één woord tegelijk.', 0, 168, { size: 18, font: F.serif, st: 'italic', a: P(t, 10.0, 11.2) });
+    },
+  };
+}
+
+const SCENES = [sceneTokens(), sceneVectoren(), scenePositie(), sceneVraag(), sceneWaarde(), sceneKoppen(), sceneLagen(), sceneKiezen(), sceneLoop(), sceneLeren(), sceneSlot()];
+
+</script>
+<script>
+'use strict';
+/* =============================================================================
+   main.js: afspeellus, tijdlijn en bediening (opzet als oermens-dag)
+   ============================================================================= */
+(function () {
+  const $ = id => document.getElementById(id);
+  const canvas = $('scene'), ctx = canvas.getContext('2d');
+  const starts = []; let acc = 0;
+  SCENES.forEach(s => { starts.push(acc); acc += s.dur; });
+  const TOTAL = acc;
+
+  // ------------------------------------------------------------ formaat + podium
+  let W = 0, H = 0, dpr = 1, S = { cx: 0, cy: 0, s: 1 };
+  const stars = [];
+  { const r = rng(3); for (let i = 0; i < 160; i++) stars.push([r(), r(), r() * 1.4 + 0.3, r() * 6.28, (r() - 0.5) * 0.004]); }
+  function resize() {
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    if (W < 760) S = { cx: W / 2, cy: H * 0.38, s: Math.min(W * 0.94, H * 0.62) / 640 };
+    else S = { cx: W * 0.58, cy: H * 0.42, s: Math.min(W * 0.62, H * 0.8) / 620 };
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  // ------------------------------------------------------------ tijdlijn
+  const ui = { year: $('year'), sceneNo: $('scene-no'), lower: $('lower'), idx: $('lower-idx'), title: $('lower-title'),
+    txt: $('lower-txt'), fact: $('lower-fact'), fade: $('fade'), timeline: $('timeline'), time: $('time') };
+  const pad = n => String(n).padStart(2, '0');
+  const yearOf = (s, t) => (typeof s.year === 'function' ? s.year(t) : s.year);
+  const segs = SCENES.map((s, i) => {
+    const el = document.createElement('button');
+    el.className = 'seg'; el.type = 'button'; el.style.flex = s.dur + ' 1 0';
+    el.setAttribute('aria-label', s.title);
+    el.innerHTML = '<i></i><span>' + yearOf(s, 0) + ' · ' + s.title + '</span>';
+    el.addEventListener('click', e => {
+      const r = el.getBoundingClientRect();
+      const f = e.detail === 0 ? 0 : clamp01((e.clientX - r.left) / r.width);
+      T = starts[i] + f * s.dur + 0.001;
+    });
+    ui.timeline.appendChild(el);
+    return el;
+  });
+
+  let T = 0, playing = true, current = -1;
+  function locate(x) { let i = SCENES.length - 1; while (i > 0 && starts[i] > x) i--; return { i, t: x - starts[i] }; }
+  function jump(d) {
+    const { i, t } = locate(T);
+    let j = i + d;
+    if (d < 0 && t > 1.5) j = i;
+    T = starts[(j + SCENES.length) % SCENES.length] + 0.001;
+  }
+  function enter(i) {
+    current = i;
+    const s = SCENES[i];
+    ui.lower.classList.remove('show'); void ui.lower.offsetWidth;
+    ui.idx.textContent = pad(i + 1) + ' / ' + pad(SCENES.length);
+    ui.title.textContent = s.title;
+    ui.txt.textContent = s.txt;
+    const parts = s.fact.split(': ');
+    ui.fact.innerHTML = '';
+    if (parts.length > 1) { const b = document.createElement('b'); b.textContent = parts.shift() + ': '; ui.fact.append(b); }
+    ui.fact.append(parts.join(': '));
+    ui.sceneNo.textContent = 'stap ' + (i + 1) + ' van ' + SCENES.length;
+    segs.forEach((el, j) => el.classList.toggle('cur', j === i));
+  }
+
+  // ------------------------------------------------------------ bediening
+  const playBtn = $('play');
+  function setPlaying(p) { playing = p; playBtn.classList.toggle('paused', !p); playBtn.setAttribute('aria-label', p ? 'Pauzeren' : 'Afspelen'); }
+  playBtn.addEventListener('click', () => setPlaying(!playing));
+  $('prev').addEventListener('click', () => jump(-1));
+  $('next').addEventListener('click', () => jump(1));
+  canvas.addEventListener('click', () => setPlaying(!playing));
+  window.addEventListener('keydown', e => {
+    if (e.code === 'Space') { e.preventDefault(); setPlaying(!playing); }
+    else if (e.code === 'ArrowRight') jump(1);
+    else if (e.code === 'ArrowLeft') jump(-1);
+    else if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('clean');
+    wake();
+  });
+  let idleTimer = 0;
+  function wake() {
+    document.body.classList.remove('idle');
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => { if (playing) document.body.classList.add('idle'); }, 3000);
+  }
+  window.addEventListener('pointermove', wake);
+  window.addEventListener('pointerdown', wake);
+  wake();
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) setPlaying(false);
+  // ?t=40 start op seconde 40, ?paused pauzeert, ?clean verbergt de tekst (voor schermafbeeldingen)
+  const q = new URLSearchParams(location.search);
+  if (q.has('t')) T = Math.min(TOTAL - 0.01, Math.max(0, parseFloat(q.get('t')) || 0));
+  if (q.has('paused')) setPlaying(false);
+  if (q.has('clean')) document.body.classList.add('clean');
+
+  // ------------------------------------------------------------ tekenen
+  function background(now) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#06070c'; ctx.fillRect(0, 0, W, H);
+    const g = ctx.createRadialGradient(S.cx, S.cy, 0, S.cx, S.cy, Math.max(W, H) * 0.6);
+    g.addColorStop(0, 'rgba(40,60,110,0.22)'); g.addColorStop(1, 'rgba(6,7,12,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#c8d4ff';
+    for (const st of stars) {
+      const x = ((st[0] + now * st[4] * 0.01) % 1 + 1) % 1 * W, y = st[1] * H;
+      ctx.globalAlpha = 0.12 + 0.18 * (0.5 + 0.5 * Math.sin(now * 0.8 + st[3]));
+      ctx.fillRect(x, y, st[2], st[2]);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (playing) T = (T + dt) % TOTAL;
+    const { i, t } = locate(T);
+    if (i !== current) enter(i);
+    const s = SCENES[i];
+
+    background(now / 1000);
+    ctx.setTransform(dpr * S.s, 0, 0, dpr * S.s, dpr * S.cx, dpr * S.cy);
+    ctx.save();
+    s.draw(ctx, t);
+    ctx.restore();
+
+    ui.lower.classList.toggle('show', t > 0.8 && t < s.dur - 0.6);
+    ui.fade.style.opacity = Math.max(1 - t / 0.5, 1 - (s.dur - t) / 0.5, 0).toFixed(3);
+    ui.year.textContent = yearOf(s, t);
+    segs.forEach((el, j) => { el.firstChild.style.width = ((j < i ? 1 : j > i ? 0 : t / s.dur) * 100).toFixed(2) + '%'; });
+    const fmt = x => Math.floor(x / 60) + ':' + pad(Math.floor(x % 60));
+    ui.time.textContent = fmt(T) + ' / ' + fmt(TOTAL);
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(t => { last = t; loop(t); });
+})();
+
+</script>
+</body>
+</html>

@@ -1,0 +1,1101 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hoe een EUV-machine chips maakt</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,400&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* Filmisch, zelfde opzet als oermens-dag. Kleuren: inkt-blauwzwart, amber en cyaan. */
+:root {
+  --ink: #eef1f7;
+  --muted: rgba(238, 241, 247, 0.7);
+  --dim: rgba(238, 241, 247, 0.42);
+  --amber: #ffb547;
+  --panel: rgba(8, 10, 18, 0.55);
+  --line: rgba(238, 241, 247, 0.14);
+  --display: 'Fraunces', Georgia, serif;
+  --sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, Consolas, monospace;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: #06070c; color: var(--ink); font-family: var(--sans); overflow: hidden; }
+
+#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: pointer; }
+#vignette { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.55) 100%); }
+#fade { position: fixed; inset: 0; background: #000; pointer-events: none; opacity: 1; }
+
+.overlay { z-index: 3; pointer-events: none; transition: opacity 0.4s; }
+body.clean .overlay { opacity: 0 !important; }
+
+#kop { position: fixed; top: 20px; left: 24px; }
+.eyebrow { font: 600 11px/1 var(--sans); letter-spacing: 0.14em; text-transform: uppercase; color: var(--amber); }
+.naam { margin-top: 6px; font: 400 18px/1.1 var(--display); }
+
+#klok { position: fixed; top: 16px; right: 24px; display: grid; justify-items: end; gap: 4px; }
+#year { font: 500 clamp(24px, 3.4vw, 38px)/1 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+#scene-no { font: 500 11px/1 var(--mono); letter-spacing: 0.12em; color: var(--muted); text-transform: uppercase; }
+
+#lower { position: fixed; left: clamp(16px, 4vw, 56px); bottom: 92px; width: min(480px, calc(100vw - 32px)); }
+#lower::before { content: ''; display: block; height: 2px; width: 0; margin-bottom: 14px; background: var(--amber); transition: width 0.8s var(--ease); }
+#lower.show::before { width: 56px; }
+#lower > * { opacity: 0; transform: translateY(12px); transition: opacity 0.6s, transform 0.7s var(--ease); }
+#lower.show > * { opacity: 1; transform: none; }
+#lower.show #lower-title { transition-delay: 0.1s; }
+#lower.show #lower-txt { transition-delay: 0.25s; }
+#lower.show #lower-fact { transition-delay: 0.45s; }
+#lower-idx { display: block; margin-bottom: 8px; font: 500 11px/1 var(--mono); letter-spacing: 0.2em; color: var(--amber); }
+#lower-title { font: 400 clamp(30px, 4.4vw, 52px)/1.02 var(--display); text-wrap: balance; text-shadow: 0 2px 24px rgba(0, 0, 0, 0.6); }
+#lower-txt { margin-top: 12px; font: 400 clamp(14px, 1.35vw, 17px)/1.5 var(--sans); text-shadow: 0 1px 14px rgba(0, 0, 0, 0.9); max-width: 46ch; }
+#lower-fact {
+  margin-top: 12px; padding: 9px 12px; font: 400 13px/1.45 var(--sans); color: var(--muted);
+  background: var(--panel); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  border-left: 2px solid var(--amber); max-width: 52ch;
+}
+#lower-fact b { color: var(--ink); font-weight: 600; }
+
+#controls {
+  position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
+  width: min(800px, calc(100vw - 32px));
+  display: flex; align-items: center; gap: 6px; padding: 6px 12px 6px 6px;
+  background: rgba(8, 10, 18, 0.65); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--line); border-radius: 12px; z-index: 5; transition: opacity 0.5s;
+}
+body.idle #controls, body.idle #hint { opacity: 0; }
+body.idle { cursor: none; }
+#controls > button { flex: none; width: 34px; height: 34px; border: 0; border-radius: 8px; background: none; color: var(--ink); display: grid; place-items: center; cursor: pointer; }
+#controls > button:hover { background: rgba(255, 255, 255, 0.08); }
+button:focus-visible { outline: 2px solid var(--amber); outline-offset: 1px; }
+button svg { width: 16px; height: 16px; fill: currentColor; }
+#play .i-play { display: none; }
+#play.paused .i-play { display: block; }
+#play.paused .i-pause { display: none; }
+
+#timeline { flex: 1; min-width: 0; display: flex; gap: 3px; height: 26px; align-items: center; margin-left: 6px; }
+.seg { position: relative; min-width: 0; height: 26px; border: 0; background: none; cursor: pointer; }
+.seg::before { content: ''; position: absolute; left: 0; right: 0; top: 11px; height: 4px; background: rgba(255, 255, 255, 0.18); border-radius: 2px; transition: top 0.2s, height 0.2s; }
+#timeline:hover .seg::before { top: 9.5px; height: 7px; }
+.seg i { position: absolute; left: 0; top: 11px; height: 4px; width: 0; background: var(--ink); border-radius: 2px; transition: top 0.2s, height 0.2s; }
+#timeline:hover .seg i { top: 9.5px; height: 7px; }
+.seg.cur i { background: var(--amber); }
+.seg span {
+  position: absolute; bottom: 28px; left: 50%; transform: translateX(-50%);
+  padding: 4px 7px; border-radius: 4px; background: rgba(0, 0, 0, 0.8); color: var(--ink);
+  font: 500 10px/1 var(--mono); letter-spacing: 0.08em; white-space: nowrap;
+  opacity: 0; pointer-events: none; transition: opacity 0.2s;
+}
+.seg:hover span, .seg:focus-visible span { opacity: 1; }
+#time { flex: none; min-width: 84px; text-align: right; font: 500 11px/1 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+
+#hint { position: fixed; right: 24px; bottom: 74px; z-index: 4; font: 400 11px/1.4 var(--mono); letter-spacing: 0.04em; color: var(--dim); pointer-events: none; transition: opacity 0.5s; }
+
+@media (max-width: 760px) {
+  #hint, #time, #lower-fact { display: none; }
+  #lower { bottom: 66px; }
+  #lower-title { font-size: 28px; }
+  #lower-txt { font-size: 14px; margin-top: 8px; }
+  #kop { left: 16px; top: 14px; }
+  #klok { right: 16px; top: 12px; }
+  .naam { font-size: 15px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #lower > *, #lower::before { transition-duration: 0.01s !important; }
+}
+
+</style>
+</head>
+<body>
+
+<canvas id="scene" aria-label="Animatie over hoe de ASML EUV-lithografiemachine werkt"></canvas>
+<div id="vignette"></div>
+<div id="fade"></div>
+
+<header id="kop" class="overlay">
+  <p class="eyebrow">Lithografie · ASML Veldhoven</p>
+  <p class="naam">Hoe een EUV-machine chips maakt</p>
+</header>
+
+<div id="klok" class="overlay">
+  <span id="year">13,5 nm</span>
+  <span id="scene-no">scène 1 van 10</span>
+</div>
+
+<section id="lower" class="overlay" aria-live="polite">
+  <span id="lower-idx">01 / 10</span>
+  <h2 id="lower-title"></h2>
+  <p id="lower-txt"></p>
+  <p id="lower-fact"></p>
+</section>
+
+<div id="controls">
+  <button id="prev" type="button" aria-label="Vorige scène">
+    <svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>
+  </button>
+  <button id="play" type="button" aria-label="Pauzeren">
+    <svg class="i-pause" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
+    <svg class="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15L19.5 12z"/></svg>
+  </button>
+  <button id="next" type="button" aria-label="Volgende scène">
+    <svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg>
+  </button>
+  <div id="timeline"></div>
+  <span id="time">0:00 / 0:00</span>
+</div>
+
+<div id="hint">klik pauzeert · spatie pauzeert · ← → scènes · H verbergt de tekst</div>
+
+<script>
+'use strict';
+/* =============================================================================
+   scenes.js: tien scènes over de ASML EUV-machine, elk een pure functie van de
+   scènetijd t (seconden). Podium-eenheden: (0,0) is het midden, ±300 breed.
+   Alles is een schematische illustratie, niet op schaal.
+   ============================================================================= */
+
+const C = { amber: '#ffb547', cyan: '#63d4ff', green: '#5ee39a', red: '#ff4d5e', ink: '#eef1f7', yellow: '#ffd54a', uv: '#a98bff', tin: '#c9d1dc', cu: '#ff8a3d' };
+const F = { serif: '"Fraunces", Georgia, serif', sans: '"Inter", system-ui, sans-serif', mono: '"IBM Plex Mono", Consolas, monospace' };
+
+const clamp01 = x => (x < 0 ? 0 : x > 1 ? 1 : x);
+const lerp = (a, b, t) => a + (b - a) * t;
+const P = (t, a, b) => clamp01((t - a) / (b - a));
+const eio = x => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+const eo = x => 1 - Math.pow(1 - x, 3);
+const back = x => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+function rgba(hex, a) { const n = parseInt(hex.slice(1), 16); return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')'; }
+
+function font(ctx, size, f, w, st) { ctx.font = (st || '') + ' ' + (w || 400) + ' ' + size + 'px ' + (f || F.sans); }
+function txt(ctx, s, x, y, o) {
+  o = o || {};
+  ctx.save();
+  ctx.globalAlpha *= o.a === undefined ? 1 : o.a;
+  font(ctx, o.size || 20, o.font, o.w, o.st);
+  ctx.fillStyle = o.c || C.ink;
+  ctx.textAlign = o.al || 'center';
+  ctx.textBaseline = o.bl || 'middle';
+  if (o.glow) { ctx.shadowColor = o.glow; ctx.shadowBlur = o.gb || 16; }
+  ctx.fillText(s, x, y);
+  ctx.restore();
+}
+function rr(ctx, x, y, w, h, r) {
+  r = Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+function dot(ctx, x, y, r, c, a, glow) {
+  ctx.save(); ctx.globalAlpha *= a === undefined ? 1 : a; ctx.fillStyle = c;
+  if (glow) { ctx.shadowColor = c; ctx.shadowBlur = glow; }
+  ctx.beginPath(); ctx.arc(x, y, Math.max(0, r), 0, 6.2832); ctx.fill(); ctx.restore();
+}
+function ln(ctx, x0, y0, x1, y1, c, w, a, glow) {
+  ctx.save(); ctx.globalAlpha *= a === undefined ? 1 : a; ctx.strokeStyle = c; ctx.lineWidth = w || 1; ctx.lineCap = 'round';
+  if (glow) { ctx.shadowColor = c; ctx.shadowBlur = glow; }
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); ctx.restore();
+}
+function halo(ctx, x, y, r, c, a) {
+  if (a <= 0 || r <= 0) return;
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, rgba(c, a)); g.addColorStop(1, rgba(c, 0));
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
+}
+const nl = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+
+/* --------------------------------------------------------------------------
+   1. Een kleinere golflengte
+   -------------------------------------------------------------------------- */
+function sceneGolf() {
+  const rows = [
+    { l: 'I-LINE · 365 nm', wl: 64, c: C.cyan, y: -160, det: 250, d: '250 nm', at: 0.6 },
+    { l: 'DUV · 193 nm', wl: 34, c: C.amber, y: -70, det: 38, d: '38 nm', at: 2.8 },
+    { l: 'EUV · 13,5 nm', wl: 4, c: C.uv, y: 20, det: 13, d: '13 nm', at: 5.0 },
+  ];
+  return {
+    dur: 13, year: '13,5 nm',
+    title: 'Een kleiner lichtje',
+    txt: 'Een chip wordt "geprint" met licht. Hoe korter de golflengte, hoe fijner het penseel waarmee je tekent.',
+    fact: 'Sprong: van 193 nm (DUV) naar 13,5 nm (EUV) is een golflengte die 14 keer korter is. EUV zit ver voorbij ultraviolet, bijna bij röntgenstraling.',
+    draw(ctx, t) {
+      const X0 = -290;
+      txt(ctx, 'KLEINSTE DETAIL', 130, -212, { size: 11, font: F.mono, al: 'left', c: C.ink, a: P(t, 0.8, 1.6) * 0.5 });
+      rows.forEach(r => {
+        const g = P(t, r.at, r.at + 1.6);
+        if (g <= 0) return;
+        const len = 380 * eo(g), step = Math.max(0.5, r.wl / 12);
+        txt(ctx, r.l, X0, r.y - 36, { size: 12, font: F.mono, al: 'left', c: r.c, a: g });
+        ctx.save(); ctx.strokeStyle = r.c; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.shadowColor = r.c; ctx.shadowBlur = 8;
+        ctx.beginPath();
+        for (let x = 0; x <= len; x += step) {
+          const y = r.y + 16 * Math.min(1, x / 30) * Math.sin(6.2832 * (x - t * 40) / r.wl);
+          if (x) ctx.lineTo(X0 + x, y); else ctx.moveTo(X0 + x, y);
+        }
+        ctx.stroke(); ctx.restore();
+        const bw = r.det * 0.4 * eo(P(t, r.at + 1.2, r.at + 2.4));
+        if (bw > 0) {
+          rr(ctx, 130, r.y - 7, Math.max(bw, 2), 14, 3); ctx.fillStyle = r.c; ctx.fill();
+          txt(ctx, r.d, 130 + bw + 10, r.y, { size: 14, font: F.mono, al: 'left', a: P(t, r.at + 1.6, r.at + 2.4) * 0.85 });
+        }
+      });
+      txt(ctx, 'golflengtes niet op schaal', X0, 66, { size: 10, font: F.mono, al: 'left', a: P(t, 5.0, 6.0) * 0.4 });
+      const fa = P(t, 8.0, 9.2);
+      txt(ctx, 'Kortere golf, fijnere penseel.', 0, 112, { size: 32, font: F.serif, a: fa });
+      txt(ctx, '14× KORTER DAN DUV', 0, 150, { size: 12, font: F.mono, c: C.uv, a: P(t, 9.2, 10.2) });
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   2. Het hele pad
+   -------------------------------------------------------------------------- */
+function sceneOverzicht() {
+  const S = [
+    ['1', 'BRON', 'tinplasma', -250, -120, 'a'],
+    ['2', 'SPIEGELS', 'bundelen', -110, -120, 'a'],
+    ['3', 'MASKER', 'het patroon', 30, -120, 'a'],
+    ['4', 'PROJECTIE', 'verkleint 4×', 30, -10, 'r'],
+    ['5', 'WAFER', 'de chip', 30, 100, 'r'],
+  ];
+  const pts = S.map(s => [s[3], s[4]]);
+  const seg = []; let tot = 0;
+  for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(d); tot += d; }
+  const appear = i => 0.8 + i * 1.4;
+  const along = u => {
+    let d = u * tot;
+    for (let i = 0; i < seg.length; i++) { if (d <= seg[i]) { const k = d / seg[i]; return [lerp(pts[i][0], pts[i + 1][0], k), lerp(pts[i][1], pts[i + 1][1], k)]; } d -= seg[i]; }
+    return pts[pts.length - 1];
+  };
+  function glyph(ctx, i, x, y, a) {
+    ctx.save(); ctx.globalAlpha = a; ctx.lineWidth = 2;
+    if (i === 0) {
+      halo(ctx, x, y, 34, C.uv, 0.55);
+      dot(ctx, x, y, 9, '#fff', 1, 18);
+      for (let k = 0; k < 8; k++) { const an = k * 0.7854; ln(ctx, x + Math.cos(an) * 14, y + Math.sin(an) * 14, x + Math.cos(an) * 24, y + Math.sin(an) * 24, C.uv, 2); }
+    } else if (i === 1) {
+      ctx.strokeStyle = C.amber; ctx.lineWidth = 4; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(x + 22, y, 30, 2.5, 3.78); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x - 6, y - 4, 26, 3.7, 4.7 + 0.4); ctx.stroke();
+    } else if (i === 2) {
+      rr(ctx, x - 26, y - 6, 52, 12, 2); ctx.fillStyle = rgba(C.cyan, 0.25); ctx.fill(); ctx.strokeStyle = C.cyan; ctx.stroke();
+      ctx.fillStyle = C.cyan;
+      [-18, -12, -5, 2, 7, 15, 20].forEach((dx, k) => ctx.fillRect(x + dx, y - 3, 2 + (k % 3), 6));
+    } else if (i === 3) {
+      ctx.strokeStyle = C.amber; ctx.lineWidth = 4; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(x - 20, y - 22); ctx.lineTo(x + 6, y - 10); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x - 6, y + 10); ctx.lineTo(x + 22, y + 22); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x + 4, y + 2, 2, 0, 6.28); ctx.stroke();
+    } else {
+      ctx.fillStyle = rgba(C.ink, 0.12); ctx.strokeStyle = C.ink;
+      ctx.beginPath(); ctx.ellipse(x, y, 34, 10, 0, 0, 6.2832); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = rgba(C.ink, 0.4); ctx.lineWidth = 1;
+      for (let k = -2; k <= 2; k++) ln(ctx, x + k * 11, y - 9, x + k * 11, y + 9, C.ink, 1, 0.4);
+    }
+    ctx.restore();
+  }
+  return {
+    dur: 15, year: 'het pad',
+    title: 'Het hele pad',
+    txt: 'Licht ontstaat in een bron, wordt via spiegels over een masker gestuurd, verkleind en op een wafer geprojecteerd.',
+    fact: 'Vijf stappen: bron, spiegels, masker, projectie-optiek, wafer. Alles gebeurt in een vacuümkamer, want lucht slokt EUV-licht op.',
+    draw(ctx, t) {
+      // vacuümkamer
+      const ca = P(t, 0.2, 1.2);
+      ctx.save(); ctx.globalAlpha = ca * 0.45; ctx.setLineDash([6, 8]); ctx.strokeStyle = C.cyan; ctx.lineWidth = 1.5;
+      rr(ctx, -290, -195, 560, 340, 18); ctx.stroke(); ctx.restore();
+      txt(ctx, 'VACUÜMKAMER', -278, -208, { size: 11, font: F.mono, al: 'left', c: C.cyan, a: ca * 0.7 });
+      // pad
+      for (let i = 0; i < seg.length; i++) {
+        const p = P(t, appear(i) + 0.4, appear(i + 1));
+        if (p <= 0) continue;
+        ctx.save(); ctx.globalAlpha = 0.7; ctx.strokeStyle = C.uv; ctx.lineWidth = 2; ctx.setLineDash([2, 6]);
+        ctx.beginPath(); ctx.moveTo(pts[i][0], pts[i][1]); ctx.lineTo(lerp(pts[i][0], pts[i + 1][0], p), lerp(pts[i][1], pts[i + 1][1], p)); ctx.stroke(); ctx.restore();
+      }
+      // lichtpulsen
+      if (t > 8) {
+        const a = P(t, 8, 9);
+        for (let n = 0; n < 7; n++) { const [x, y] = along(((t - 8) * 0.17 + n / 7) % 1); dot(ctx, x, y, 3.5, '#fff', a, 14); halo(ctx, x, y, 12, C.uv, 0.5 * a); }
+      }
+      // stations
+      S.forEach(([no, name, sub, x, y, pos], i) => {
+        const a = P(t, appear(i), appear(i) + 0.6);
+        if (a <= 0) return;
+        const s = back(a);
+        ctx.save(); ctx.translate(x, y + (1 - clamp01(a)) * 10); ctx.scale(s, s); glyph(ctx, i, 0, 0, clamp01(a)); ctx.restore();
+        if (pos === 'a') {
+          txt(ctx, no + ' · ' + name, x, y - 52, { size: 12, font: F.mono, c: C.amber, a });
+          txt(ctx, sub, x, y - 34, { size: 15, font: F.serif, st: 'italic', a: a * 0.85 });
+        } else {
+          txt(ctx, no + ' · ' + name, x + 52, y - 9, { size: 12, font: F.mono, al: 'left', c: C.amber, a });
+          txt(ctx, sub, x + 52, y + 10, { size: 15, font: F.serif, st: 'italic', al: 'left', a: a * 0.85 });
+        }
+      });
+      const fa = P(t, 6.8, 7.8);
+      txt(ctx, '4×', 195, -105, { size: 64, font: F.serif, c: C.uv, a: fa * 0.9, glow: C.uv, gb: 24 });
+      txt(ctx, 'KLEINER OP DE WAFER', 195, -62, { size: 11, font: F.mono, a: fa * 0.6 });
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   3. Tin als lichtbron
+   -------------------------------------------------------------------------- */
+function sceneTin() {
+  const PX = -30, PY = 10, r = rng(21);
+  const DB = []; for (let i = 0; i < 14; i++) DB.push([r() * 6.28 - 3.14, 0.5 + r()]);
+  const steps = [
+    ['1 · TINDRUPPEL', 'ca. 25 micrometer, dunner dan een haar', 0.02],
+    ['2 · VOORPULS', 'een zwakke laserflits maakt hem plat', 0.38],
+    ['3 · HOOFDPULS', 'een CO₂-laser van meer dan 20 kW', 0.62],
+    ['4 · PLASMA', 'ca. 200.000 °C: het zendt EUV uit', 0.70],
+  ];
+  function event(ctx, p, a, t) {
+    // druppel
+    if (p < 0.7) {
+      let y = PY, rx = 4.5, ry = 4.5;
+      if (p < 0.38) y = lerp(-215, PY, p / 0.38);
+      else { const f = eo(P(p, 0.40, 0.62)); rx = lerp(4.5, 1.8, f); ry = lerp(4.5, 26, f); }
+      ctx.save(); ctx.globalAlpha *= a; ctx.fillStyle = C.tin; ctx.shadowColor = C.tin; ctx.shadowBlur = 8;
+      ctx.beginPath(); ctx.ellipse(PX, y, rx, ry, 0, 0, 6.2832); ctx.fill(); ctx.restore();
+    }
+    // voorpuls
+    const pa = Math.sin(P(p, 0.38, 0.47) * 3.1416);
+    if (pa > 0) { ln(ctx, -300, PY, PX - 2, PY, C.cyan, 2, pa * a, 12); halo(ctx, PX, PY, 22, C.cyan, 0.6 * pa * a); }
+    // hoofdpuls
+    const ma = Math.sin(P(p, 0.62, 0.71) * 3.1416);
+    if (ma > 0) { ln(ctx, -300, PY, PX - 2, PY, C.red, 8, ma * a, 22); ln(ctx, -300, PY, PX - 2, PY, '#fff', 2, ma * a); }
+    // plasma
+    const q = P(p, 0.68, 1);
+    if (q > 0 && q < 1) {
+      const fa = (1 - q) * a;
+      halo(ctx, PX, PY, lerp(14, 70, eo(q)), C.uv, 0.9 * fa);
+      dot(ctx, PX, PY, lerp(10, 2, q), '#fff', fa, 24);
+      for (let k = 0; k < 18; k++) {
+        const an = k * 0.349 + 0.1, L = lerp(10, 135, eo(q));
+        ln(ctx, PX + Math.cos(an) * L * 0.35, PY + Math.sin(an) * L * 0.35, PX + Math.cos(an) * L, PY + Math.sin(an) * L, C.uv, 2, 0.8 * fa);
+      }
+      DB.forEach(([an, v]) => dot(ctx, PX + Math.cos(an) * 20 * v + 90 * v * q, PY + Math.sin(an) * 60 * v * q, 1.6, C.tin, 0.7 * fa));
+    }
+  }
+  return {
+    dur: 17, year: '50.000/s',
+    title: 'Tin als lichtbron',
+    txt: 'EUV-licht bestaat niet in de natuur op aarde. Dus schiet een laser op druppeltjes tin en maakt er een gloeiend plasma van.',
+    fact: 'Tempo: elke seconde 50.000 druppels, elk geraakt door twee laserpulsen. Het plasma is vele malen heter dan het oppervlak van de zon.',
+    draw(ctx, t) {
+      // generator + vanger
+      txt(ctx, 'DRUPPELGENERATOR', PX + 24, -243, { size: 10, font: F.mono, al: 'left', c: C.ink, a: 0.45 });
+      rr(ctx, PX - 14, -256, 28, 16, 3); ctx.fillStyle = rgba(C.ink, 0.15); ctx.fill(); ctx.strokeStyle = rgba(C.ink, 0.5); ctx.lineWidth = 1; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(PX - 26, PY + 80); ctx.lineTo(PX + 26, PY + 80); ctx.lineTo(PX + 10, PY + 100); ctx.lineTo(PX - 10, PY + 100); ctx.closePath();
+      ctx.strokeStyle = rgba(C.ink, 0.35); ctx.stroke();
+      txt(ctx, 'TINVANGER', PX + 34, PY + 92, { size: 10, font: F.mono, al: 'left', a: 0.4 });
+      txt(ctx, 'CO₂-LASER →', -296, PY - 22, { size: 11, font: F.mono, al: 'left', c: C.red, a: 0.8 });
+      halo(ctx, PX, PY, 40, C.uv, 0.07 + 0.05 * Math.sin(t * 3));
+      // traag
+      const sa = 1 - P(t, 9.4, 10.0);
+      if (sa > 0) {
+        const p = P(t, 1.0, 9.4);
+        event(ctx, p, sa, t);
+        steps.forEach(([h, s, at], i) => {
+          const a = P(p, at, at + 0.06) * sa;
+          if (a <= 0) return;
+          txt(ctx, h, 70, -150 + i * 62, { size: 12, font: F.mono, al: 'left', c: i === 3 ? C.uv : C.amber, a });
+          txt(ctx, s, 70, -150 + i * 62 + 20, { size: 14, al: 'left', c: C.ink, a: a * 0.85 });
+        });
+        txt(ctx, 'vertraagd', 296, 160, { size: 11, font: F.mono, al: 'right', a: sa * 0.5 });
+      }
+      // snel
+      const fa = P(t, 9.8, 10.6);
+      if (fa > 0) {
+        for (let i = 0; i < 6; i++) event(ctx, ((t - 9.6) * 1.5 + i / 6) % 1, fa * 0.7, t);
+        const n = 50000 * eo(P(t, 10.4, 13.6));
+        txt(ctx, nl(n), 170, -60, { size: 54, font: F.serif, a: fa });
+        txt(ctx, 'DRUPPELS PER SECONDE', 170, -22, { size: 12, font: F.mono, c: C.amber, a: fa * 0.9 });
+        txt(ctx, 'echte snelheid', 296, 160, { size: 11, font: F.mono, al: 'right', a: fa * 0.5 });
+      }
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   4. De collector
+   -------------------------------------------------------------------------- */
+function sceneCollector() {
+  const F1 = [-100, 0], F2 = [180, 0], EC = [40, 0], A = 190, B = 128.5;
+  const ell = th => [EC[0] + A * Math.cos(th), EC[1] + B * Math.sin(th)];
+  const D2R = Math.PI / 180;
+  const ths = [];
+  for (let k = 0; k < 15; k++) {
+    const th = (112 + k * (136 / 14)) * D2R;
+    if (Math.abs(th - Math.PI) < 5 * D2R) continue;
+    ths.push(th);
+  }
+  const r = rng(5);
+  const DEB = []; for (let i = 0; i < 22; i++) DEB.push({ an: Math.PI + (r() - 0.5) * 2.2, v: 40 + r() * 40, ph: r() * 3, lim: 55 + r() * 40 });
+  return {
+    dur: 14, year: 'collector',
+    title: 'Een schotel voor licht',
+    txt: 'Het plasma straalt in alle richtingen. Een grote, holle spiegel vangt dat op en bundelt het naar één punt.',
+    fact: 'Schoon houden: tinspatten zouden de spiegel snel bederven. Een stroom waterstofgas blaast ze weg voordat ze de spiegel raken.',
+    draw(ctx, t) {
+      const ga = P(t, 0.4, 1.4);
+      // collector
+      const arc = (a0, a1) => { ctx.beginPath(); for (let th = a0; th <= a1; th += 0.02) { const [x, y] = ell(th); if (th === a0) ctx.moveTo(x, y); else ctx.lineTo(x, y); } };
+      ctx.save(); ctx.globalAlpha = ga; ctx.strokeStyle = C.amber; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.shadowColor = C.amber; ctx.shadowBlur = 10;
+      arc(110 * D2R, 175 * D2R); ctx.stroke(); arc(185 * D2R, 250 * D2R); ctx.stroke(); ctx.restore();
+      txt(ctx, 'COLLECTORSPIEGEL', -285, -150, { size: 12, font: F.mono, al: 'left', c: C.amber, a: ga });
+      ln(ctx, -200, -142, -130, -92, C.amber, 1, ga * 0.5);
+      // waterstof langs het oppervlak
+      const ha = P(t, 6.5, 7.5);
+      if (ha > 0) {
+        ctx.save(); ctx.globalAlpha = ha * 0.6; ctx.strokeStyle = C.cyan; ctx.lineWidth = 2.5; ctx.setLineDash([2, 8]); ctx.lineDashOffset = -t * 24;
+        ctx.translate(14, 0); arc(113 * D2R, 175 * D2R); ctx.stroke(); arc(185 * D2R, 247 * D2R); ctx.stroke(); ctx.restore();
+        txt(ctx, 'WATERSTOFGAS', -235, 92, { size: 11, font: F.mono, al: 'left', c: C.cyan, a: ha });
+      }
+      // laser door het gat
+      const la = Math.sin(P((t * 1.6) % 1, 0, 0.3) * 3.1416) * ga;
+      if (la > 0.01) ln(ctx, -300, F1[1], F1[0], F1[1], C.red, 4, la, 14);
+      txt(ctx, 'laser komt door een gat', -296, -14, { size: 10, font: F.mono, al: 'left', c: C.red, a: ga * 0.6 });
+      // stralen
+      const ra = P(t, 2.0, 3.2);
+      if (ra > 0) {
+        ths.forEach((th, i) => {
+          const Q = ell(th), dx = F2[0] - Q[0], dy = F2[1] - Q[1], dl = Math.hypot(dx, dy);
+          const ex = F2[0] + dx / dl * 120, ey = F2[1] + dy / dl * 120;
+          ln(ctx, F1[0], F1[1], Q[0], Q[1], C.uv, 1, 0.22 * ra);
+          ln(ctx, Q[0], Q[1], ex, ey, C.uv, 1.2, 0.45 * ra);
+          const u = ((t * 0.55 + i * 0.137) % 1) * 1.0;
+          let px, py;
+          const d1 = Math.hypot(Q[0] - F1[0], Q[1] - F1[1]), d2 = Math.hypot(ex - Q[0], ey - Q[1]), tt = u * (d1 + d2);
+          if (tt < d1) { px = lerp(F1[0], Q[0], tt / d1); py = lerp(F1[1], Q[1], tt / d1); } else { px = lerp(Q[0], ex, (tt - d1) / d2); py = lerp(Q[1], ey, (tt - d1) / d2); }
+          dot(ctx, px, py, 2.4, '#fff', 0.9 * ra, 8);
+        });
+        // verloren licht naar rechts
+        for (let k = 0; k < 7; k++) {
+          const an = -0.9 + k * 0.3 + (k > 3 ? 0 : 0), L = 50 + 20 * Math.sin(t * 2 + k);
+          ln(ctx, F1[0], F1[1], F1[0] + Math.cos(an) * L, F1[1] + Math.sin(an) * L, C.uv, 1, 0.25 * ra);
+        }
+      }
+      // plasma + tussenfocus
+      halo(ctx, F1[0], F1[1], 30 + 6 * Math.sin(t * 9), C.uv, 0.55 * ga);
+      dot(ctx, F1[0], F1[1], 6, '#fff', ga, 16);
+      txt(ctx, 'PLASMA', F1[0], F1[1] + 34, { size: 11, font: F.mono, a: ga * 0.8 });
+      const fa = P(t, 4.2, 5.2);
+      if (fa > 0) {
+        halo(ctx, F2[0], F2[1], 26, C.uv, 0.6 * fa);
+        dot(ctx, F2[0], F2[1], 4, '#fff', fa, 14);
+        txt(ctx, 'TUSSENFOCUS', F2[0], F2[1] + 36, { size: 11, font: F.mono, c: C.amber, a: fa });
+        txt(ctx, 'naar de spiegels →', 292, -60, { size: 11, font: F.mono, al: 'right', a: fa * 0.5 });
+      }
+      // tinspatten
+      const sa = P(t, 6.0, 6.8);
+      if (sa > 0) DEB.forEach(d => {
+        const age = ((t - 6.0) * 0.8 + d.ph) % 3;
+        const L = age * d.v;
+        if (L > d.lim) {
+          const e = P(L, d.lim, d.lim + 12);
+          if (e < 1) { ctx.save(); ctx.globalAlpha = sa * (1 - e); ctx.strokeStyle = C.cyan; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(F1[0] + Math.cos(d.an) * d.lim, F1[1] + Math.sin(d.an) * d.lim, 3 + e * 8, 0, 6.28); ctx.stroke(); ctx.restore(); }
+          return;
+        }
+        dot(ctx, F1[0] + Math.cos(d.an) * L, F1[1] + Math.sin(d.an) * L, 1.8, C.tin, sa);
+      });
+      if (sa > 0) txt(ctx, 'tinspatten', -250, 128, { size: 11, font: F.mono, al: 'left', c: C.tin, a: sa * 0.8 });
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   5. Vacuüm en spiegels
+   -------------------------------------------------------------------------- */
+function sceneVacuum() {
+  const YA = -110, YB = 40, XL = 20, SP = 130, X0 = -270, N = 30;
+  const r = rng(9);
+  const MOL = []; for (let i = 0; i < 70; i++) MOL.push([-235 + r() * 500, YA - 45 + r() * 90, r() * 6.28]);
+  const ABS = []; for (let i = 0; i < N; i++) ABS.push(-200 + r() * 170);
+  const em = i => 0.8 + i * 0.42;
+  const TL = (XL - X0) / SP;
+  function photon(ctx, x, y, dx, dy, a) {
+    ln(ctx, x, y, x - dx * 16, y - dy * 16, C.uv, 2, 0.5 * a);
+    dot(ctx, x, y, 3, '#fff', a, 12);
+  }
+  function burst(ctx, x, y, e, col) {
+    if (e <= 0 || e >= 1) return;
+    ctx.save(); ctx.globalAlpha = 1 - e; ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 3 + e * 14, 0, 6.28); ctx.stroke(); ctx.restore();
+  }
+  return {
+    dur: 14, year: 'vacuüm',
+    title: 'Geen lucht, geen lenzen',
+    txt: 'EUV-licht wordt door bijna alles opgeslokt: lucht, water, zelfs glas. Dus alles in vacuüm, en alleen spiegels.',
+    fact: 'Daarom bestaat de hele machine uit spiegels: een gewone lens zou het licht tegenhouden in plaats van doorlaten.',
+    draw(ctx, t) {
+      const a0 = P(t, 0.2, 1.0);
+      // banen
+      [[YA, 'MET LUCHT', C.red], [YB, 'IN VACUÜM', C.green]].forEach(([y, l, c]) => {
+        ctx.save(); ctx.globalAlpha = a0 * 0.35; ctx.setLineDash([4, 8]); ctx.strokeStyle = C.ink; ctx.lineWidth = 1;
+        rr(ctx, -285, y - 50, 570, 100, 10); ctx.stroke(); ctx.restore();
+        txt(ctx, l, -278, y - 62, { size: 11, font: F.mono, al: 'left', c, a: a0 });
+        halo(ctx, -280, y, 18, C.uv, 0.6 * a0); dot(ctx, -280, y, 4, '#fff', a0, 10);
+      });
+      // luchtmoleculen
+      const flash = {};
+      MOL.forEach(([x, y, ph], i) => {
+        ctx.fillStyle = rgba(C.ink, 0.28 * a0);
+        ctx.fillRect(x + 2 * Math.sin(t * 3 + ph) - 1.5, y + 2 * Math.cos(t * 2.6 + ph) - 1.5, 3, 3);
+      });
+      // glas of spiegel in de vacuümbaan
+      const lens = P(t, 7.4, 8.2) * (1 - P(t, 10.2, 10.8));
+      if (lens > 0) {
+        ctx.save(); ctx.globalAlpha = lens; ctx.beginPath(); ctx.ellipse(XL, YB, 9, 34, 0, 0, 6.2832);
+        ctx.fillStyle = rgba(C.cyan, 0.25); ctx.fill(); ctx.strokeStyle = C.cyan; ctx.lineWidth = 2; ctx.stroke(); ctx.restore();
+        txt(ctx, 'GLAS', XL, YB + 52, { size: 11, font: F.mono, c: C.cyan, a: lens });
+      }
+      const mir = P(t, 10.4, 11.2);
+      if (mir > 0) {
+        ln(ctx, XL - 10, YB + 18, XL + 10, YB - 18, C.amber, 5, mir, 10);
+        txt(ctx, 'SPIEGEL', XL, YB + 52, { size: 11, font: F.mono, c: C.amber, a: mir });
+      }
+      // fotonen
+      for (let i = 0; i < N; i++) {
+        const age = t - em(i);
+        if (age < 0) continue;
+        const x = X0 + age * SP;
+        // lucht
+        if (x < ABS[i]) photon(ctx, x, YA, 1, 0, a0);
+        else burst(ctx, ABS[i], YA, (x - ABS[i]) / SP / 0.35, C.red);
+        // vacuüm
+        const tArr = em(i) + TL, mode = tArr < 7.8 ? 0 : tArr < 10.6 ? 1 : 2;
+        if (x < XL || mode === 0) { if (x < 275) photon(ctx, x, YB, 1, 0, a0); }
+        else if (mode === 1) burst(ctx, XL - 8, YB, (x - XL) / SP / 0.35, C.cyan);
+        else {
+          const d = (x - XL), an = -0.62;
+          if (d < 150) photon(ctx, XL + Math.cos(an) * d, YB + Math.sin(an) * d, Math.cos(an), Math.sin(an), a0 * (1 - P(d, 100, 150)));
+        }
+      }
+      // uitleg
+      const ua = P(t, 3.6, 4.4);
+      txt(ctx, 'opgeslokt na een paar centimeter', 270, YA + 62, { size: 11, font: F.mono, al: 'right', c: C.red, a: ua * 0.8 });
+      const va = P(t, 4.6, 5.4);
+      txt(ctx, 'het licht komt aan', 270, YB + 62, { size: 11, font: F.mono, al: 'right', c: C.green, a: va * 0.8 });
+      txt(ctx, 'glas: ook opgeslokt', 150, YB - 26, { size: 12, font: F.serif, st: 'italic', c: C.cyan, a: P(t, 8.4, 9.2) * (1 - P(t, 10.2, 10.8)) });
+      txt(ctx, 'spiegel: wél', 150, YB - 40, { size: 14, font: F.serif, st: 'italic', c: C.amber, a: P(t, 11.0, 11.8) });
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   6. Spiegels van lagen
+   -------------------------------------------------------------------------- */
+function sceneSpiegel() {
+  const SX = -285, SW = 160, TOP = -150, LH = 9, NL = 16;
+  const vals = []; for (let i = 0; i < 12; i++) vals.push(100 * Math.pow(0.7, i));
+  return {
+    dur: 15, year: 'spiegels',
+    title: 'Spiegels van lagen',
+    txt: 'Een EUV-spiegel is een stapel van tientallen ultradunne lagen. Elke laag weerkaatst een klein beetje, samen een bruikbare spiegel.',
+    fact: 'Glad: Zeiss maakt ze zo vlak dat, uitvergroot tot de grootte van Duitsland, de grootste bult minder dan 1 mm hoog zou zijn. Toch gaat bij elke spiegel zo\'n 30% verloren.',
+    draw(ctx, t) {
+      // gelaagde spiegel
+      txt(ctx, 'DOORSNEDE', SX, TOP - 24, { size: 11, font: F.mono, al: 'left', a: P(t, 0.3, 1) * 0.5 });
+      for (let i = 0; i < NL; i++) {
+        const a = eo(P(t, 0.4 + i * 0.08, 0.9 + i * 0.08));
+        if (a <= 0) continue;
+        const y = TOP + i * LH;
+        ctx.fillStyle = i % 2 ? rgba(C.cyan, 0.4 * a) : rgba(C.amber, 0.75 * a);
+        ctx.fillRect(SX, y, SW * a, LH - 0.6);
+      }
+      const ba = P(t, 1.8, 2.4);
+      ctx.fillStyle = rgba('#7f8fb5', 0.5 * ba); ctx.fillRect(SX, TOP + NL * LH, SW, 14);
+      txt(ctx, 'molybdeen', SX + SW + 8, TOP + 5, { size: 10, font: F.mono, al: 'left', c: C.amber, a: ba });
+      txt(ctx, 'silicium', SX + SW + 8, TOP + 5 + LH * 3, { size: 10, font: F.mono, al: 'left', c: C.cyan, a: ba });
+      txt(ctx, '40–50 paar lagen,', SX, TOP + NL * LH + 34, { size: 11, font: F.mono, al: 'left', a: ba * 0.7 });
+      txt(ctx, 'elk paar ca. 7 nm', SX, TOP + NL * LH + 50, { size: 11, font: F.mono, al: 'left', a: ba * 0.7 });
+      // straal in de stapel
+      const sa = P(t, 2.6, 3.4);
+      if (sa > 0) {
+        const ex = SX + 40, run = 0.7 + 0.3 * Math.sin(t * 2);
+        for (let j = 1; j <= 7; j++) {
+          const d = j * LH * 1.0, a = sa * (1 - j * 0.1);
+          const bx = ex + d, by = TOP + d;
+          ln(ctx, ex - 60, TOP - 60, ex, TOP, C.uv, 1.2, a * 0.55);
+          ln(ctx, ex, TOP, bx, by, C.uv, 1, a * 0.5);
+          ln(ctx, bx, by, bx + d + 20, TOP - 20 - d * 0.2, C.uv, 1, a * 0.5);
+        }
+        ln(ctx, ex + 20, TOP - 6, ex + 80, TOP - 66, C.uv, 3, sa * (0.5 + 0.3 * run), 10);
+        txt(ctx, 'elke grens weerkaatst een beetje', SX - 6, TOP - 86, { size: 11, font: F.sans, al: 'left', c: C.uv, a: sa * 0.9 });
+      }
+      // staafgrafiek
+      const BX = 20, BW = 14, GP = 8, BASE = 40, MAXH = 150;
+      txt(ctx, 'LICHT NA ELKE SPIEGEL (%)', BX, -178, { size: 11, font: F.mono, al: 'left', a: P(t, 4.2, 5.0) * 0.6 });
+      ln(ctx, BX - 4, BASE, BX + 12 * (BW + GP), BASE, C.ink, 1, P(t, 4.2, 5) * 0.3);
+      vals.forEach((v, i) => {
+        const at = 4.6 + i * 0.42, g = eo(P(t, at, at + 0.6));
+        if (g <= 0) return;
+        const x = BX + i * (BW + GP), h = MAXH * v / 100 * g, last = i === 11;
+        ctx.fillStyle = last ? C.red : i === 0 ? C.uv : rgba(C.uv, 0.75 - i * 0.03);
+        rr(ctx, x, BASE - h, BW, Math.max(h, 1), 2); ctx.fill();
+        txt(ctx, v >= 10 ? String(Math.round(v)) : String(Math.round(v)), x + BW / 2, BASE - h - 10, { size: 10, font: F.mono, a: g * 0.85, c: last ? C.red : C.ink });
+        ln(ctx, x + 2, BASE + 16, x + BW - 2, BASE + 8, C.amber, 2, g * 0.8);
+      });
+      txt(ctx, 'bron', BX + BW / 2, BASE + 34, { size: 10, font: F.mono, a: P(t, 5, 5.8) * 0.5 });
+      txt(ctx, 'wafer', BX + 11 * (BW + GP) + BW / 2, BASE + 34, { size: 10, font: F.mono, a: P(t, 9, 9.8) * 0.5 });
+      const fa = P(t, 10.0, 11.0);
+      txt(ctx, 'slechts enkele procenten', 168, -142, { size: 22, font: F.serif, c: C.red, a: fa });
+      txt(ctx, 'HAALT DE WAFER', 168, -116, { size: 11, font: F.mono, a: fa * 0.7 });
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   7. Het masker
+   -------------------------------------------------------------------------- */
+function sceneMasker() {
+  const RY = -165, WYY = 45, r = rng(13);
+  const FT = []; for (let i = 0; i < 9; i++) FT.push(-90 + i * 22.5 + (r() - 0.5) * 8);
+  return {
+    dur: 13, year: 'masker',
+    title: 'Het masker',
+    txt: 'Het patroon van de chip zit op een masker. Het licht weerkaatst alleen waar geen absorberende laag zit.',
+    fact: 'Vier keer kleiner: een masker van 104 × 132 mm wordt afgebeeld op 26 × 33 mm op de wafer. Dat maakt het masker maakbaar en de fouten kleiner.',
+    draw(ctx, t) {
+      const ra = P(t, 0.3, 1.2);
+      // inkomend licht
+      const ia = P(t, 1.2, 2.2);
+      for (let k = 0; k < 3; k++) ln(ctx, -295, -105 + k * 10, -80, RY + 8, C.uv, 2, ia * 0.65);
+      for (let n = 0; n < 4; n++) { const u = (t * 0.5 + n / 4) % 1; dot(ctx, lerp(-295, -80, u), lerp(-95, RY + 8, u), 2.6, '#fff', ia, 8); }
+      txt(ctx, 'EUV van de spiegels', -295, -78, { size: 11, font: F.mono, al: 'left', c: C.uv, a: ia * 0.8 });
+      // masker
+      ctx.save(); ctx.globalAlpha = ra;
+      rr(ctx, -100, RY - 8, 200, 16, 3); ctx.fillStyle = rgba(C.cyan, 0.22); ctx.fill(); ctx.strokeStyle = C.cyan; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = C.ink;
+      FT.forEach((x, i) => ctx.fillRect(x - 3, RY + 8, 6 + (i % 3) * 2, 4));
+      ctx.restore();
+      txt(ctx, 'MASKER · 104 × 132 mm', 0, RY - 28, { size: 11, font: F.mono, c: C.cyan, a: ra });
+      // bundel naar de wafer
+      const fa = P(t, 2.4, 3.8);
+      if (fa > 0) {
+        const yy = lerp(RY + 12, WYY, eo(fa));
+        ctx.save(); ctx.beginPath(); ctx.moveTo(-100, RY + 12); ctx.lineTo(100, RY + 12); ctx.lineTo(lerp(100, 25, eo(fa)), yy); ctx.lineTo(lerp(-100, -25, eo(fa)), yy); ctx.closePath();
+        ctx.fillStyle = rgba(C.uv, 0.1); ctx.fill(); ctx.restore();
+        FT.forEach((x, i) => {
+          const x1 = lerp(x, x / 4, eo(fa));
+          ln(ctx, x, RY + 12, x1, yy, C.uv, 1.2, 0.6);
+          if (fa >= 1) { const u = (t * 0.7 + i * 0.13) % 1; dot(ctx, lerp(x, x / 4, u), lerp(RY + 12, WYY, u), 2, '#fff', 0.85, 6); }
+        });
+      }
+      // wafer
+      const wa = P(t, 3.0, 3.8);
+      ctx.save(); ctx.globalAlpha = wa;
+      rr(ctx, -130, WYY, 260, 18, 3); ctx.fillStyle = rgba('#7f8fb5', 0.5); ctx.fill();
+      ctx.fillStyle = rgba(C.amber, 0.6); ctx.fillRect(-130, WYY - 4, 260, 4);
+      ctx.restore();
+      // afgedrukt patroon
+      const pa = P(t, 4.2, 6.5);
+      FT.forEach((x, i) => {
+        const g = clamp01(pa * 1.4 - i * 0.04);
+        ctx.fillStyle = C.ink; ctx.globalAlpha = g; ctx.fillRect(x / 4 - 1.2, WYY - 6, 2.4 + (i % 3) * 0.5, 6 * g); ctx.globalAlpha = 1;
+      });
+      txt(ctx, 'WAFER · 26 × 33 mm per belichting', 0, WYY + 36, { size: 11, font: F.mono, a: wa * 0.8 });
+      txt(ctx, '4×', 160, 10, { size: 56, font: F.serif, c: C.uv, a: P(t, 3.6, 4.4), glow: C.uv, gb: 20 });
+      // inzet: doorsnede masker
+      const za = P(t, 6.6, 7.6);
+      if (za > 0) {
+        const ZX = 135, ZY = -212, ZW = 150;
+        ctx.save(); ctx.globalAlpha = za;
+        ctx.fillStyle = 'rgba(8,10,18,0.7)'; rr(ctx, ZX - 12, ZY - 22, ZW + 24, 194, 8); ctx.fill(); ctx.strokeStyle = rgba(C.ink, 0.2); ctx.stroke();
+        txt(ctx, 'ZOOM OP HET MASKER', ZX, ZY - 8, { size: 10, font: F.mono, al: 'left', a: 0.6 });
+        // multilaag-spiegel met absorberende blokjes erbovenop
+        for (let i = 0; i < 12; i++) { ctx.fillStyle = i % 2 ? rgba(C.cyan, 0.4) : rgba(C.amber, 0.75); ctx.fillRect(ZX, ZY + 76 - i * 0 + i * 3.6, ZW, 3.0); }
+        ctx.fillStyle = '#2a2d38'; ctx.strokeStyle = C.ink; ctx.lineWidth = 1;
+        [[10, 34], [96, 40]].forEach(([x, w]) => { ctx.fillRect(ZX + x, ZY + 64, w, 12); ctx.strokeRect(ZX + x, ZY + 64, w, 12); });
+        // straal die het gat raakt en terugkaatst
+        const ph = (t * 0.8) % 1;
+        ctx.strokeStyle = C.uv; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(ZX + 36, ZY + 12); ctx.lineTo(ZX + 70, ZY + 76); ctx.lineTo(ZX + 94, ZY + 24); ctx.stroke();
+        dot(ctx, ZX + 36 + 34 * ph, ZY + 12 + 64 * ph, 2.5, '#fff', 1 - ph * 0.5, 6);
+        // straal die het blokje raakt en verdwijnt
+        ctx.strokeStyle = rgba(C.red, 0.8);
+        ctx.beginPath(); ctx.moveTo(ZX + 98, ZY + 12); ctx.lineTo(ZX + 116, ZY + 64); ctx.stroke();
+        txt(ctx, 'gat: weerkaatst', ZX, ZY + 132, { size: 10, font: F.mono, al: 'left', c: C.uv, a: 0.9 });
+        txt(ctx, 'blokje: absorbeert', ZX, ZY + 148, { size: 10, font: F.mono, al: 'left', c: C.red, a: 0.9 });
+        ctx.restore();
+      }
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   8. Scannen
+   -------------------------------------------------------------------------- */
+function sceneScan() {
+  const DW = 30, DH = 24, R = 88, WY = 72, K = 4, V = 7, SD = 1.3, ST = 0.4, T0 = 1.6;
+  const dies = [];
+  for (let rw = 0; rw < 5; rw++) {
+    const cs = []; for (let c = 0; c < 5; c++) cs.push(c);
+    if (rw % 2) cs.reverse();
+    cs.forEach(c => {
+      const dx = (c - 2) * DW, dy = (rw - 2) * DH;
+      if ([[-15, -12], [15, -12], [-15, 12], [15, 12]].every(([a, b]) => Math.hypot(dx + a, dy + b) <= R)) dies.push({ dx, dy });
+    });
+  }
+  const dir = k => (k % 2 ? -1 : 1);
+  const st = k => [-dies[k].dx + dir(k) * 15, -dies[k].dy];
+  const en = k => [-dies[k].dx - dir(k) * 15, -dies[k].dy];
+  const ts = k => T0 + ST + k * (SD + ST);
+  const tEnd = ts(V - 1) + SD;
+  const pat = []; { const r = rng(17); for (let i = 0; i < 46; i++) pat.push([-60 + r() * 120, -44 + r() * 88, 3 + r() * 6, 6 + r() * 26]); }
+  function wafer(t) {
+    let prev = [0, 0];
+    for (let k = 0; k < V; k++) {
+      const a = ts(k) - (k ? ST : 1.0), s0 = st(k);
+      if (t < a) return { cx: prev[0], cy: prev[1], k: -1, s: 0 };
+      if (t < ts(k)) { const p = eio(P(t, a, ts(k))); return { cx: lerp(prev[0], s0[0], p), cy: lerp(prev[1], s0[1], p), k: -1, s: 0 }; }
+      if (t < ts(k) + SD) { const s = (t - ts(k)) / SD; return { cx: lerp(s0[0], en(k)[0], s), cy: s0[1], k, s }; }
+      prev = en(k);
+    }
+    const p = eio(P(t, tEnd + 0.3, tEnd + 1.4));
+    return { cx: lerp(prev[0], 0, p), cy: lerp(prev[1], 0, p), k: -1, s: 0 };
+  }
+  return {
+    dur: 15, year: 'scan',
+    title: 'Scannen',
+    txt: 'Masker en wafer schuiven tegelijk onder een smalle lichtstreep door, in tegengestelde richting. Zo wordt de chip regel voor regel belicht.',
+    fact: 'Tempo: het masker beweegt 4× sneller dan de wafer en alles klopt tot op nanometers. Zo\'n 160 wafers per uur, elk met tientallen chips.',
+    draw(ctx, t) {
+      const w = wafer(t), a0 = P(t, 0.2, 1.0);
+      let done = 0; for (let k = 0; k < V; k++) if (t >= ts(k) + SD) done++;
+      // reticle-verplaatsing
+      let d;
+      if (w.k >= 0) d = dir(w.k) * (15 - 30 * w.s); else if (done === 0) d = dir(0) * 15; else d = -dir(done - 1) * 15;
+      const rx = -K * d;
+      // masker
+      ctx.save(); ctx.globalAlpha = a0;
+      rr(ctx, rx - 95, -206, 190, 112, 4); ctx.fillStyle = rgba(C.cyan, 0.1); ctx.fill(); ctx.strokeStyle = rgba(C.cyan, 0.8); ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = rgba(C.ink, 0.5);
+      pat.forEach(([x, y, pw, ph]) => ctx.fillRect(rx + x - pw / 2, -150 + y - ph / 2, pw, ph));
+      ctx.restore();
+      txt(ctx, 'MASKERTAFEL', 195, -168, { size: 11, font: F.mono, al: 'left', c: C.cyan, a: a0 });
+      txt(ctx, 'WAFERTAFEL', 195, WY - 20, { size: 11, font: F.mono, al: 'left', c: C.amber, a: a0 });
+      if (w.k >= 0) {
+        txt(ctx, dir(w.k) > 0 ? '▶  4×' : '◀  4×', 195, -148, { size: 14, font: F.mono, al: 'left', c: C.cyan });
+        txt(ctx, dir(w.k) > 0 ? '◀  1×' : '▶  1×', 195, WY, { size: 14, font: F.mono, al: 'left', c: C.amber });
+      }
+      // lichtstreep + bundel
+      const pulse = 0.75 + 0.25 * Math.sin(t * 12);
+      const sa = P(t, 0.8, 1.6);
+      if (sa > 0) {
+        ctx.fillStyle = rgba(C.uv, 0.14 * sa); ctx.fillRect(-2, -94, 4, WY - 12 + 94);
+        halo(ctx, 0, -150, 60, C.uv, 0.25 * sa);
+        ctx.save(); ctx.shadowColor = C.uv; ctx.shadowBlur = 18; ctx.fillStyle = rgba('#ffffff', 0.9 * sa * pulse);
+        rr(ctx, -2.5, -198, 5, 96, 2); ctx.fill(); rr(ctx, -2.5, WY - 13, 5, 26, 2); ctx.fill(); ctx.restore();
+      }
+      // wafer
+      const wcx = w.cx, wcy = WY + w.cy;
+      ctx.save(); ctx.globalAlpha = a0;
+      ctx.beginPath(); ctx.arc(wcx, wcy, R, 0, 6.2832); ctx.fillStyle = rgba('#7f8fb5', 0.22); ctx.fill(); ctx.strokeStyle = rgba(C.ink, 0.5); ctx.lineWidth = 1.5; ctx.stroke();
+      dies.forEach((dd, i) => {
+        const x = wcx + dd.dx - DW / 2, y = wcy + dd.dy - DH / 2;
+        let f = 0;
+        if (i < V) { if (i < done) f = 1; else if (i === w.k) f = w.s; }
+        else f = clamp01((t - (tEnd + 1.2) - (i - V) * 0.04) / 0.3);
+        rr(ctx, x + 1, y + 1, DW - 2, DH - 2, 2);
+        ctx.strokeStyle = rgba(C.ink, 0.25); ctx.lineWidth = 1; ctx.stroke();
+        if (f > 0) {
+          const wd = (DW - 2) * f;
+          ctx.fillStyle = rgba(i < V ? C.uv : C.amber, 0.6);
+          if (i < V && dir(i) < 0) ctx.fillRect(x + DW - 1 - wd, y + 1, wd, DH - 2); else ctx.fillRect(x + 1, y + 1, wd, DH - 2);
+        }
+      });
+      ctx.restore();
+      const fa = P(t, tEnd + 1.2, tEnd + 2.2);
+      txt(ctx, 'een hele wafer vol chips', 0, 188, { size: 12, font: F.mono, a: fa * 0.6 });
+      txt(ctx, '≈ 160 wafers per uur', 0, 214, { size: 28, font: F.serif, a: fa });
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   9. Van licht naar chip
+   -------------------------------------------------------------------------- */
+function sceneChip() {
+  const GX = [-150, -40, 70], GW = 18, X0 = -230, X1 = 170;
+  const subT = 84, layT = 54, resT = 28, subB = 112;
+  const titles = [[0.3, '1', 'Laag + fotolak'], [2.5, '2', 'Belichten met EUV'], [5.3, '3', 'Ontwikkelen'], [7.0, '4', 'Etsen'], [8.5, '5', 'Vullen met koper'], [10.4, '6', '…en dat ruim 100 keer']];
+  const ints = []; { let x = X0; GX.forEach(g => { ints.push([x, g - GW / 2, false]); ints.push([g - GW / 2, g + GW / 2, true]); x = g + GW / 2; }); ints.push([x, X1, false]); }
+  return {
+    dur: 15, year: 'chip',
+    title: 'Van licht naar chip',
+    txt: 'Het licht verandert een laagje fotolak. Daarna wordt het patroon geëtst en gevuld met metaal. Laag voor laag groeit de chip.',
+    fact: 'Stapelen: een moderne chip heeft ruim 100 lagen. Alleen de allerfijnste worden met EUV belicht, de rest met goedkopere DUV-machines.',
+    draw(ctx, t) {
+      const g1 = eo(P(t, 0.4, 1.2)), g2 = eo(P(t, 0.9, 1.7)), g3 = eo(P(t, 1.5, 2.3));
+      const exp = P(t, 3.4, 4.4), dev = eo(P(t, 5.4, 6.6)), etch = eo(P(t, 7.0, 8.2)), strip = eo(P(t, 8.4, 9.2)), fill = eo(P(t, 9.0, 10.0));
+      // titel
+      let ti = titles[0]; titles.forEach(x => { if (t >= x[0]) ti = x; });
+      const tA = P(t, ti[0], ti[0] + 0.5);
+      txt(ctx, ti[1], X0, -212, { size: 13, font: F.mono, al: 'left', c: C.amber, a: tA });
+      txt(ctx, ti[2], X0 + 22, -212, { size: 26, font: F.serif, al: 'left', a: tA });
+      // EUV-bundels
+      const ba = P(t, 2.6, 3.2) * (1 - P(t, 5.0, 5.6));
+      if (ba > 0) {
+        GX.forEach((g, i) => {
+          const gr = ctx.createLinearGradient(0, -110, 0, resT);
+          gr.addColorStop(0, rgba(C.uv, 0)); gr.addColorStop(1, rgba(C.uv, 0.75));
+          ctx.fillStyle = gr; ctx.globalAlpha = ba; ctx.fillRect(g - GW / 2, -110, GW, resT + 110);
+          for (let n = 0; n < 3; n++) dot(ctx, g, lerp(-110, resT, (t * 0.8 + n / 3 + i * 0.2) % 1), 2.4, '#fff', 0.9, 8);
+          ctx.globalAlpha = 1;
+        });
+        ctx.save(); ctx.globalAlpha = ba;
+        ints.forEach(([a, b, gap]) => { if (!gap) { ctx.fillStyle = rgba(C.ink, 0.35); ctx.fillRect(a, -122, b - a, 8); } });
+        ctx.restore();
+        txt(ctx, 'LICHTPATROON', X1 - 6, -140, { size: 11, font: F.mono, al: 'right', c: C.uv, a: ba });
+      }
+      // lagen
+      const draw = () => {
+        // substraat
+        ctx.fillStyle = rgba('#7f8fb5', 0.55 * g1); ctx.fillRect(X0, subT, X1 - X0, (subB - subT) * g1);
+        // laag
+        ints.forEach(([a, b, gap]) => {
+          const h = 30 * g2 * (gap ? 1 - etch : 1);
+          ctx.fillStyle = rgba(C.cyan, 0.35); ctx.fillRect(a, subT - h, b - a, h);
+        });
+        // fotolak
+        ints.forEach(([a, b, gap]) => {
+          const h = 26 * g3 * (gap ? 1 - dev : 1) * (1 - strip * (gap ? 0 : 1));
+          if (h <= 0.1) return;
+          const base = layT; ctx.fillStyle = rgba(C.amber, 0.5); ctx.fillRect(a, base - h, b - a, h);
+          if (gap && exp > 0) { ctx.fillStyle = rgba(C.uv, 0.7 * exp * (1 - dev)); ctx.fillRect(a, base - h, b - a, h); }
+        });
+        // koper
+        ints.forEach(([a, b, gap]) => { if (gap && fill > 0) { ctx.fillStyle = rgba(C.cu, 0.95); ctx.fillRect(a, subT - 30 * fill, b - a, 30 * fill); } });
+      };
+      const sc = lerp(1, 0.5, eio(P(t, 10.2, 11.4)));
+      ctx.save(); ctx.translate(-30, 112); ctx.scale(sc, sc); ctx.translate(30, -112);
+      draw();
+      const N = Math.floor(P(t, 11.2, 13.4) * 8);
+      for (let k = 1; k <= N; k++) {
+        const pop = clamp01((P(t, 11.2, 13.4) * 8) - (k - 1));
+        ctx.globalAlpha = pop;
+        const y = layT - 30 * k;
+        ctx.fillStyle = rgba(C.cyan, 0.3); ctx.fillRect(X0, y, X1 - X0, 29.4);
+        const sh = (k % 2) * 55;
+        GX.forEach(g => { ctx.fillStyle = rgba(C.cu, 0.95); ctx.fillRect(g - GW / 2 + sh - 20, y, GW, 29.4); });
+        ctx.globalAlpha = 1;
+      }
+      ctx.restore();
+      if (t > 10.8) {
+        const a = P(t, 11.2, 12.2);
+        txt(ctx, '100+', 215, -20, { size: 54, font: F.serif, a });
+        txt(ctx, 'LAGEN OP ELKAAR', 215, 20, { size: 11, font: F.mono, c: C.amber, a: a * 0.9 });
+        txt(ctx, 'de fijnste met EUV', 215, 44, { size: 13, font: F.serif, st: 'italic', c: C.uv, a: a * 0.9 });
+      }
+      // legenda
+      const la = P(t, 2.0, 3.0) * (1 - P(t, 10.2, 11.0));
+      [[C.amber, 'fotolak', 0], [C.cyan, 'isolatie', 1], [C.cu, 'koper', 2], ['#7f8fb5', 'silicium', 3]].forEach(([c, l, i]) => {
+        ctx.fillStyle = rgba(c, 0.8 * la); ctx.fillRect(X1 + 30, 20 + i * 20, 10, 10);
+        txt(ctx, l, X1 + 48, 25 + i * 20, { size: 11, font: F.mono, al: 'left', a: la * 0.7 });
+      });
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   10. Cijfers en High-NA
+   -------------------------------------------------------------------------- */
+function sceneCijfers() {
+  const T = [
+    { v: 13.5, f: n => n.toFixed(1).replace('.', ','), u: 'nm golflengte' },
+    { v: 50000, f: nl, u: 'tindruppels per seconde' },
+    { v: 180, f: n => '±' + Math.round(n), u: 'ton gewicht' },
+    { v: 100000, f: n => nl(n) + '+', u: 'onderdelen' },
+    { v: 200, f: n => '€' + Math.round(n) + ' mln', u: 'prijs per machine' },
+    { v: 160, f: n => String(Math.round(n)), u: 'wafers per uur' },
+  ];
+  return {
+    dur: 15, year: 'High-NA',
+    title: 'Eén machine, één bedrijf',
+    txt: 'ASML in Veldhoven is de enige ter wereld die EUV-machines bouwt. De volgende generatie, High-NA, tekent nog fijner.',
+    fact: 'High-NA: een grotere opening (NA 0,55 in plaats van 0,33) laat details van zo\'n 8 nm toe, maar kost meer dan € 350 miljoen per machine.',
+    draw(ctx, t) {
+      const ta = 1 - P(t, 7.4, 8.4);
+      if (ta > 0) T.forEach((c, i) => {
+        const x = -190 + (i % 3) * 190, y = -110 + Math.floor(i / 3) * 135, at = 0.4 + i * 0.45;
+        const a = P(t, at, at + 0.6) * ta;
+        if (a <= 0) return;
+        ctx.save(); ctx.globalAlpha = a;
+        rr(ctx, x - 82, y - 52, 164, 104, 10); ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fill(); ctx.strokeStyle = rgba(C.ink, 0.15); ctx.lineWidth = 1; ctx.stroke();
+        ctx.restore();
+        txt(ctx, c.f(c.v * eo(P(t, at, at + 1.6))), x, y - 8, { size: i === 4 ? 26 : 34, font: F.serif, a });
+        txt(ctx, c.u.toUpperCase(), x, y + 28, { size: 10, font: F.mono, c: C.amber, a: a * 0.9 });
+      });
+      // High-NA
+      const ha = P(t, 8.0, 9.0);
+      if (ha > 0) {
+        txt(ctx, 'High-NA: een wijdere opening, fijnere lijntjes', 0, -205, { size: 22, font: F.serif, a: ha });
+        [[-120, 0.33, 'NA 0,33', 'HUIDIGE EUV · 13 nm', 13, C.cyan, 9.0], [110, 0.55, 'NA 0,55', 'HIGH-NA · 8 nm', 8, C.uv, 10.0]].forEach(([x, na, l1, l2, nm, c, at]) => {
+          const g = eo(P(t, at, at + 1.2)), an = Math.asin(na), L = 170 * g, ay = 60;
+          ctx.beginPath(); ctx.moveTo(x, ay); ctx.lineTo(x - Math.sin(an) * L, ay - Math.cos(an) * L); ctx.lineTo(x + Math.sin(an) * L, ay - Math.cos(an) * L); ctx.closePath();
+          const gr = ctx.createLinearGradient(0, ay, 0, ay - 170); gr.addColorStop(0, rgba(c, 0.5)); gr.addColorStop(1, rgba(c, 0.03));
+          ctx.fillStyle = gr; ctx.fill();
+          ln(ctx, x, ay, x - Math.sin(an) * L, ay - Math.cos(an) * L, c, 2, 0.9); ln(ctx, x, ay, x + Math.sin(an) * L, ay - Math.cos(an) * L, c, 2, 0.9);
+          halo(ctx, x, ay, 20, c, 0.8 * g);
+          // lijntjes
+          const bw = nm * 1.8 * g;
+          for (let k = -3; k <= 3; k++) { ctx.fillStyle = rgba(C.ink, 0.85 * g); ctx.fillRect(x + k * bw * 2 - bw / 2, ay + 6, bw, 14); }
+          txt(ctx, l1, x, ay + 48, { size: 26, font: F.serif, a: g });
+          txt(ctx, l2, x, ay + 74, { size: 11, font: F.mono, c, a: g });
+        });
+        txt(ctx, 'Eén bedrijf. Eén machine. Elke geavanceerde chip.', 0, 205, { size: 20, font: F.serif, st: 'italic', c: C.amber, a: P(t, 11.8, 13) });
+      }
+    },
+  };
+}
+
+const SCENES = [sceneGolf(), sceneOverzicht(), sceneTin(), sceneCollector(), sceneVacuum(), sceneSpiegel(), sceneMasker(), sceneScan(), sceneChip(), sceneCijfers()];
+
+</script>
+<script>
+'use strict';
+/* =============================================================================
+   main.js: afspeellus, tijdlijn en bediening (opzet als oermens-dag)
+   ============================================================================= */
+(function () {
+  const $ = id => document.getElementById(id);
+  const canvas = $('scene'), ctx = canvas.getContext('2d');
+  const starts = []; let acc = 0;
+  SCENES.forEach(s => { starts.push(acc); acc += s.dur; });
+  const TOTAL = acc;
+
+  // ------------------------------------------------------------ formaat + podium
+  let W = 0, H = 0, dpr = 1, S = { cx: 0, cy: 0, s: 1 };
+  const stars = [];
+  { const r = rng(3); for (let i = 0; i < 160; i++) stars.push([r(), r(), r() * 1.4 + 0.3, r() * 6.28, (r() - 0.5) * 0.004]); }
+  function resize() {
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    if (W < 760) S = { cx: W / 2, cy: H * 0.38, s: Math.min(W * 0.94, H * 0.62) / 640 };
+    else S = { cx: W * 0.58, cy: H * 0.42, s: Math.min(W * 0.62, H * 0.8) / 620 };
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  // ------------------------------------------------------------ tijdlijn
+  const ui = { year: $('year'), sceneNo: $('scene-no'), lower: $('lower'), idx: $('lower-idx'), title: $('lower-title'),
+    txt: $('lower-txt'), fact: $('lower-fact'), fade: $('fade'), timeline: $('timeline'), time: $('time') };
+  const pad = n => String(n).padStart(2, '0');
+  const yearOf = (s, t) => (typeof s.year === 'function' ? s.year(t) : s.year);
+  const segs = SCENES.map((s, i) => {
+    const el = document.createElement('button');
+    el.className = 'seg'; el.type = 'button'; el.style.flex = s.dur + ' 1 0';
+    el.setAttribute('aria-label', s.title);
+    el.innerHTML = '<i></i><span>' + yearOf(s, 0) + ' · ' + s.title + '</span>';
+    el.addEventListener('click', e => {
+      const r = el.getBoundingClientRect();
+      const f = e.detail === 0 ? 0 : clamp01((e.clientX - r.left) / r.width);
+      T = starts[i] + f * s.dur + 0.001;
+    });
+    ui.timeline.appendChild(el);
+    return el;
+  });
+
+  let T = 0, playing = true, current = -1;
+  function locate(x) { let i = SCENES.length - 1; while (i > 0 && starts[i] > x) i--; return { i, t: x - starts[i] }; }
+  function jump(d) {
+    const { i, t } = locate(T);
+    let j = i + d;
+    if (d < 0 && t > 1.5) j = i;
+    T = starts[(j + SCENES.length) % SCENES.length] + 0.001;
+  }
+  function enter(i) {
+    current = i;
+    const s = SCENES[i];
+    ui.lower.classList.remove('show'); void ui.lower.offsetWidth;
+    ui.idx.textContent = pad(i + 1) + ' / ' + pad(SCENES.length);
+    ui.title.textContent = s.title;
+    ui.txt.textContent = s.txt;
+    const parts = s.fact.split(': ');
+    ui.fact.innerHTML = '';
+    if (parts.length > 1) { const b = document.createElement('b'); b.textContent = parts.shift() + ': '; ui.fact.append(b); }
+    ui.fact.append(parts.join(': '));
+    ui.sceneNo.textContent = 'scène ' + (i + 1) + ' van ' + SCENES.length;
+    segs.forEach((el, j) => el.classList.toggle('cur', j === i));
+  }
+
+  // ------------------------------------------------------------ bediening
+  const playBtn = $('play');
+  function setPlaying(p) { playing = p; playBtn.classList.toggle('paused', !p); playBtn.setAttribute('aria-label', p ? 'Pauzeren' : 'Afspelen'); }
+  playBtn.addEventListener('click', () => setPlaying(!playing));
+  $('prev').addEventListener('click', () => jump(-1));
+  $('next').addEventListener('click', () => jump(1));
+  canvas.addEventListener('click', () => setPlaying(!playing));
+  window.addEventListener('keydown', e => {
+    if (e.code === 'Space') { e.preventDefault(); setPlaying(!playing); }
+    else if (e.code === 'ArrowRight') jump(1);
+    else if (e.code === 'ArrowLeft') jump(-1);
+    else if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('clean');
+    wake();
+  });
+  let idleTimer = 0;
+  function wake() {
+    document.body.classList.remove('idle');
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => { if (playing) document.body.classList.add('idle'); }, 3000);
+  }
+  window.addEventListener('pointermove', wake);
+  window.addEventListener('pointerdown', wake);
+  wake();
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) setPlaying(false);
+  // ?t=40 start op seconde 40, ?paused pauzeert, ?clean verbergt de tekst (voor schermafbeeldingen)
+  const q = new URLSearchParams(location.search);
+  if (q.has('t')) T = Math.min(TOTAL - 0.01, Math.max(0, parseFloat(q.get('t')) || 0));
+  if (q.has('paused')) setPlaying(false);
+  if (q.has('clean')) document.body.classList.add('clean');
+
+  // ------------------------------------------------------------ tekenen
+  function background(now) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#06070c'; ctx.fillRect(0, 0, W, H);
+    const g = ctx.createRadialGradient(S.cx, S.cy, 0, S.cx, S.cy, Math.max(W, H) * 0.6);
+    g.addColorStop(0, 'rgba(40,60,110,0.22)'); g.addColorStop(1, 'rgba(6,7,12,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#c8d4ff';
+    for (const st of stars) {
+      const x = ((st[0] + now * st[4] * 0.01) % 1 + 1) % 1 * W, y = st[1] * H;
+      ctx.globalAlpha = 0.12 + 0.18 * (0.5 + 0.5 * Math.sin(now * 0.8 + st[3]));
+      ctx.fillRect(x, y, st[2], st[2]);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (playing) T = (T + dt) % TOTAL;
+    const { i, t } = locate(T);
+    if (i !== current) enter(i);
+    const s = SCENES[i];
+
+    background(now / 1000);
+    ctx.setTransform(dpr * S.s, 0, 0, dpr * S.s, dpr * S.cx, dpr * S.cy);
+    ctx.save();
+    s.draw(ctx, t);
+    ctx.restore();
+
+    ui.lower.classList.toggle('show', t > 0.8 && t < s.dur - 0.6);
+    ui.fade.style.opacity = Math.max(1 - t / 0.5, 1 - (s.dur - t) / 0.5, 0).toFixed(3);
+    ui.year.textContent = yearOf(s, t);
+    segs.forEach((el, j) => { el.firstChild.style.width = ((j < i ? 1 : j > i ? 0 : t / s.dur) * 100).toFixed(2) + '%'; });
+    const fmt = x => Math.floor(x / 60) + ':' + pad(Math.floor(x % 60));
+    ui.time.textContent = fmt(T) + ' / ' + fmt(TOTAL);
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(t => { last = t; loop(t); });
+})();
+
+</script>
+</body>
+</html>

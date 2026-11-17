@@ -1,0 +1,1324 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>De lawine – Dwarkesh</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Instrument+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* Filmisch, schermvullend, in de stijl van "The AI Revolution".
+   Diep nachtblauw, goud voor de mens, cyaan voor de machine, ijswit voor de lawine. */
+:root {
+  --ink: #f4efe4;
+  --muted: rgba(244, 239, 228, 0.68);
+  --dim: rgba(244, 239, 228, 0.45);
+  --accent: #e0a845;
+  --panel: rgba(10, 10, 16, 0.5);
+  --line: rgba(244, 239, 228, 0.14);
+  --display: 'Young Serif', Georgia, 'Times New Roman', serif;
+  --sans: 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, Consolas, monospace;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: #000; color: var(--ink); font-family: var(--sans); overflow: hidden; }
+
+#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: pointer; }
+
+.overlay { z-index: 3; pointer-events: none; transition: opacity 0.4s; }
+body.clean .overlay { opacity: 0 !important; }
+
+#kop { position: fixed; top: 20px; left: 24px; text-shadow: 0 1px 10px rgba(0, 0, 0, 0.6); }
+.eyebrow { font: 600 11px/1 var(--sans); letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); }
+.naam { margin-top: 6px; font: 400 18px/1.1 var(--display); color: var(--ink); }
+
+#klok { position: fixed; top: 16px; right: 24px; max-width: 58vw; display: grid; justify-items: end; gap: 6px; text-align: right; text-shadow: 0 1px 12px rgba(0, 0, 0, 0.7); }
+#clock { font: 500 clamp(17px, 2.3vw, 28px)/1.15 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
+#scene-no { font: 500 11px/1 var(--mono); letter-spacing: 0.12em; color: var(--muted); text-transform: uppercase; }
+
+#lower {
+  position: fixed; left: clamp(16px, 4vw, 56px); bottom: 92px;
+  width: min(520px, calc(100vw - 32px));
+}
+#lower::before {
+  content: ''; display: block; height: 2px; width: 0; margin-bottom: 14px;
+  background: var(--accent); transition: width 0.8s var(--ease);
+}
+#lower.show::before { width: 56px; }
+#lower > * { opacity: 0; transform: translateY(12px); transition: opacity 0.6s, transform 0.7s var(--ease); }
+#lower.show > * { opacity: 1; transform: none; }
+#lower.show #lower-title { transition-delay: 0.1s; }
+#lower.show #lower-txt { transition-delay: 0.25s; }
+#lower.show #lower-fact { transition-delay: 0.45s; }
+#lower-idx { display: block; margin-bottom: 8px; font: 500 11px/1.3 var(--mono); letter-spacing: 0.2em; color: var(--accent); }
+#lower-title { font: 400 clamp(30px, 4.6vw, 54px)/1.02 var(--display); text-wrap: balance; text-shadow: 0 2px 24px rgba(0, 0, 0, 0.55); }
+#lower-txt { margin-top: 12px; font: 400 clamp(14px, 1.35vw, 17px)/1.5 var(--sans); color: var(--ink); text-shadow: 0 1px 14px rgba(0, 0, 0, 0.85); max-width: 60ch; }
+#lower-fact {
+  margin-top: 12px; padding: 9px 12px; font: 400 13px/1.45 var(--sans); color: var(--muted);
+  background: var(--panel); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  border-left: 2px solid var(--accent); max-width: 60ch;
+}
+#lower-fact b { color: var(--ink); font-weight: 600; }
+
+#controls {
+  position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
+  width: min(860px, calc(100vw - 32px));
+  display: flex; align-items: center; gap: 6px;
+  padding: 6px 12px 6px 6px;
+  background: rgba(10, 10, 16, 0.62); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--line); border-radius: 12px;
+  z-index: 5; transition: opacity 0.5s;
+}
+body.idle #controls, body.idle #hint { opacity: 0; }
+body.idle { cursor: none; }
+body.idle #scene { cursor: none; }
+#controls > button {
+  flex: none; width: 34px; height: 34px; border: 0; border-radius: 8px;
+  background: none; color: var(--ink); display: grid; place-items: center; cursor: pointer;
+}
+#controls > button:hover { background: rgba(255, 255, 255, 0.08); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button svg { width: 16px; height: 16px; fill: currentColor; }
+#play .i-play { display: none; }
+#play.paused .i-play { display: block; }
+#play.paused .i-pause { display: none; }
+
+#timeline { flex: 1; min-width: 0; display: flex; gap: 3px; height: 26px; align-items: center; margin-left: 6px; }
+.seg { position: relative; flex: 1 1 0; min-width: 0; height: 26px; border: 0; background: none; cursor: pointer; }
+.seg::before { content: ''; position: absolute; left: 0; right: 0; top: 11px; height: 4px; background: rgba(255, 255, 255, 0.18); border-radius: 2px; transition: top 0.2s, height 0.2s; }
+#timeline:hover .seg::before { top: 9.5px; height: 7px; }
+.seg i { position: absolute; left: 0; top: 11px; height: 4px; width: 0; background: var(--ink); border-radius: 2px; transition: top 0.2s, height 0.2s; }
+#timeline:hover .seg i { top: 9.5px; height: 7px; }
+.seg.cur i { background: var(--accent); }
+.seg span {
+  position: absolute; bottom: 28px; left: 50%; transform: translateX(-50%);
+  padding: 4px 7px; border-radius: 4px; background: rgba(0, 0, 0, 0.78); color: var(--ink);
+  font: 500 10px/1 var(--mono); letter-spacing: 0.08em; white-space: nowrap;
+  opacity: 0; pointer-events: none; transition: opacity 0.2s;
+}
+.seg:first-child span { left: 0; transform: none; }
+.seg:last-child span { left: auto; right: 0; transform: none; }
+.seg:hover span, .seg:focus-visible span { opacity: 1; }
+#time { flex: none; min-width: 84px; text-align: right; font: 500 11px/1 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+
+#hint {
+  position: fixed; right: 24px; bottom: 74px; z-index: 4;
+  font: 400 11px/1.4 var(--mono); letter-spacing: 0.04em; color: var(--dim);
+  pointer-events: none; transition: opacity 0.5s; text-align: right;
+}
+
+#mute .i-off { display: none; }
+#mute.off .i-on { display: none; }
+#mute.off .i-off { display: block; }
+#own.active { color: var(--accent); }
+
+#music-tag {
+  position: fixed; right: 24px; bottom: 92px; z-index: 4; max-width: 46vw;
+  font: 500 10px/1.4 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim);
+  text-align: right; text-shadow: 0 1px 10px rgba(0, 0, 0, 0.7);
+}
+body:not(.idle) #music-tag { opacity: 0; }
+
+@media (max-width: 760px) {
+  #hint { display: none; }
+  #music-tag { display: none; }
+  #lower { bottom: 70px; }
+  #lower-txt { font-size: 14px; }
+  #lower-fact { display: none; }
+  #time { display: none; }
+  #kop { display: none; }
+  #klok { right: 16px; top: 12px; max-width: calc(100vw - 32px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #lower > *, #lower::before { transition-duration: 0.01s !important; }
+}
+</style>
+</head>
+<body>
+
+<canvas id="scene" role="img" aria-label="Animatie over het essay van Dwarkesh Patel: de lawine die de wiskunde trof, komt nu voor AI-onderzoek"></canvas>
+
+<header id="kop" class="overlay">
+  <p class="eyebrow">Naar Dwarkesh Patel · Dwarkesh Podcast · november 2026</p>
+  <p class="naam">The avalanche that hit math</p>
+</header>
+
+<div id="klok" class="overlay">
+  <span id="clock">nov 2026</span>
+  <span id="scene-no">scène 1 van 16</span>
+</div>
+
+<section id="lower" class="overlay" aria-live="polite">
+  <span id="lower-idx">01 / 16</span>
+  <h2 id="lower-title"></h2>
+  <p id="lower-txt"></p>
+  <p id="lower-fact"></p>
+</section>
+
+<div id="controls">
+  <button id="prev" type="button" aria-label="Vorige scène">
+    <svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>
+  </button>
+  <button id="play" type="button" aria-label="Pauzeren">
+    <svg class="i-pause" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
+    <svg class="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15L19.5 12z"/></svg>
+  </button>
+  <button id="next" type="button" aria-label="Volgende scène">
+    <svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg>
+  </button>
+  <div id="timeline"></div>
+  <span id="time">0:00 / 0:00</span>
+  <button id="mute" type="button" aria-label="Muziek dempen" title="Muziek dempen (M)">
+    <svg class="i-on" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zM16 8.5a5 5 0 0 1 0 7l-1.2-1.2a3.3 3.3 0 0 0 0-4.6zM18.5 6a8.5 8.5 0 0 1 0 12l-1.2-1.2a6.8 6.8 0 0 0 0-9.6z"/></svg>
+    <svg class="i-off" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zM15.3 9.3l1.2-1.2 2.2 2.2 2.2-2.2 1.2 1.2-2.2 2.2 2.2 2.2-1.2 1.2-2.2-2.2-2.2 2.2-1.2-1.2 2.2-2.2z"/></svg>
+  </button>
+  <button id="own" type="button" aria-label="Eigen muziekbestand kiezen" title="Eigen muziekbestand kiezen">
+    <svg viewBox="0 0 24 24"><path d="M9 4v10.6A3.5 3.5 0 1 0 11 18V8h7V4z"/></svg>
+  </button>
+  <input id="own-file" type="file" accept="audio/*" hidden>
+</div>
+
+<div id="music-tag" class="overlay"></div>
+
+<div id="hint">Klik of spatie pauzeert · ← → scènes · H verbergt de tekst · M dempt de muziek</div>
+
+<audio id="track" preload="auto" loop></audio>
+<script>
+(() => {
+const SCENES = [
+  { t: 'nov 2026', meta: 'een essay van Dwarkesh Patel', title: 'Goden vallen niet een beetje',
+    txt: "Een sneeuwbal rolt van een berg. Lange tijd lijkt er niets te gebeuren. Dan neemt hij de hele helling mee. Zo ging het volgens Dwarkesh Patel met AI en wiskunde. Zijn stelling: dezelfde lawine komt nu op AI-onderzoek af, en dat verandert alles.",
+    fact: '<b>East of Eden:</b> Patel citeert John Steinbeck: “There is one sure thing about the fall of gods: they do not fall a little; they crash and shatter.” Zijn ondertitel: <i>Why I now expect superintelligence by 2030.</i>',
+    marks: [[0, 'nov 2026'], [.12, 'het begint klein'], [.38, 'en dan ineens'], [.86, 'crash and shatter']] },
+  { t: '2023 → 2026', meta: 'wat er met de wiskunde gebeurde', title: 'De lawine in de wiskunde',
+    txt: "In 2023 konden taalmodellen nog niet betrouwbaar twee getallen van vier cijfers optellen. In 2024 haalden ze met moeite een paar opgaven van wiskundewedstrijden voor scholieren. In 2025 wonnen ze goud op de Internationale Wiskunde Olympiade. Begin 2026 losten ze open Erdős-problemen op. En een maand vóór het essay viel een Millennium-probleem.",
+    fact: '<b>Navier–Stokes in 88 uur:</b> een van de zeven Millennium-problemen, waar een miljoen dollar op staat. Bij een deel van de Erdős-problemen bleek later dat er al een oplossing in de literatuur stond.',
+    marks: [[0, '2023'], [.2, '2024'], [.38, '2025'], [.56, 'begin 2026'], [.72, 'oktober 2026']] },
+  { t: 'te controleren', meta: 'waarom de wiskunde als eerste viel', title: 'Goed of fout',
+    txt: "In wiskunde kun je een antwoord controleren: een bewijs klopt of het klopt niet. Dus kan een AI miljoenen pogingen doen en alleen leren van wat goed blijkt. Bij het runnen van een bedrijf of het winnen van een rechtszaak kan dat niet zomaar in een datacenter. Daar ontbreekt een eerlijke scheidsrechter.",
+    fact: '<b>Kritiek van Toby Ord:</b> de vooruitgang zit vooral in het controleerbare deel van de wiskunde, zoals tegenvoorbeelden zoeken. Van grote nieuwe vragen stellen of nieuwe vakgebieden stichten is weinig te zien. Patels antwoord: zonder dat vermogen loste AI toch al een Millennium-probleem op.',
+    marks: [[0, 'wiskunde: ✓ of ✗'], [.55, 'de echte wereld: ?']] },
+  { t: 'AI-onderzoek', meta: 'de volgende helling', title: 'Ook AI-onderzoek is te meten',
+    txt: "Het belangrijke punt: veel AI-onderzoek lijkt meer op wiskunde dan je denkt. Haal je dezelfde score met minder rekenkracht? Leert het model sneller in een nieuwe omgeving? Wordt het antwoord sneller berekend? Allemaal getallen die een machine zelf kan controleren, dag en nacht.",
+    fact: '<b>De nanoGPT-speedrun:</b> een openbare wedstrijd om een klein taalmodel zo snel mogelijk tot een vaste kwaliteit te trainen. Zulke ranglijsten zijn ideale oefenterreinen. En in AI is theorie minder belangrijk dan in wiskunde: wat werkt, telt.',
+    marks: [[0, 'experiment na experiment'], [.55, 'pretraining · post-training · inferentie']] },
+  { t: '26%', meta: 'het is al begonnen', title: 'Wie doet het werk?',
+    txt: "Anthropic houdt bij hoeveel van het onderzoekswerk aan nieuwe modellen door Claude gedaan wordt. In augustus 2025 hielp AI vooral een handje. Een jaar later werkte AI bij bijna alle taken mee, en ‘leidde’ Claude ruim een kwart van het werk: van bijna niets in februari naar 26 procent in augustus.",
+    fact: '<b>Wat ‘leiden’ betekent:</b> Claude doet het grootste deel van een taak van begin tot eind, onder toezicht van mensen. Volledig zelfstandig werk stond nog op 0 procent, en minder dan 10 procent van het werk zat onder het niveau ‘samenwerken’. Waarden afgelezen uit de grafiek van Anthropic.',
+    marks: [[0, 'aug 2025'], [.32, 'dec 2025'], [.45, 'feb 2026'], [.58, 'apr 2026'], [.78, 'aug 2026']] },
+  { t: '2× sneller', meta: 'ook elders', title: 'AI helpt AI al',
+    txt: "Ook buiten die grafiek zijn er harde aanwijzingen. Bij OpenAI ging de zwaarste 10 procent onderzoekers van zo’n 1.000 naar ruim 7.000 dollar per dag aan coding agents, in een paar maanden tijd. En onderzoeksbureau METR mat dat Anthropic twee keer zo snel vooruitging als een jaar eerder.",
+    fact: '<b>Drie maanden meekijken:</b> METR zat drie maanden bij Anthropic. Het schat dat het grootste deel van de versnelling komt doordat Anthropic AI inzet voor zijn eigen onderzoek.',
+    marks: [[0, 'zomer 2026'], [.45, 'na drie maanden meekijken']] },
+  { t: 'transformer', meta: 'hoe doorbraken echt ontstaan', title: 'Bekende blokjes stapelen',
+    txt: "De transformer, de basis van alle grote taalmodellen, was geen geniale bliksemflits. Het was een slimme stapel bestaande ideeën: attention, residuele verbindingen, layer norm, Adam, MLP-lagen, positiecodering en een opwarmschema. Attention alléén won niet eens van de oude LSTM’s. Precies dat soort volhardend combineren en uitproberen kan AI goed.",
+    fact: '<b>Twee jaar te laat?</b> Chris Olah noemde de transformer een ‘natuurlijke combinatie’ van losse ideeën die elk al werkten. Patels vriend Sholto Douglas denkt dat hij twee jaar eerder had kunnen bestaan. Patel: Claude 7 zou hem plausibel zelf kunnen bedenken.',
+    marks: [[0, 'losse ideeën'], [.7, 'transformer · 2017']] },
+  { t: 'sneller · slimmer · meer', meta: 'drie bronnen van versnelling', title: 'Duizenden toponderzoekers',
+    txt: "Geautomatiseerde onderzoekers winnen op drie manieren. Ze zijn sneller: zo’n tien keer het menselijk tempo, 24 uur per dag, samen ongeveer 50 keer zoveel werk per week. Ze zijn slimmer: elke kopie is zo goed als de allerbeste mens. En het zijn er méér: je draait er zoveel als je rekenkracht toelaat.",
+    fact: '<b>De top 50:</b> zo’n 80 procent van de algoritmische vooruitgang in een AI-lab komt van de beste 50 onderzoekers. Elke AI-kopie zou op dat niveau werken. 100.000 kopieën geven niet 100.000 keer zoveel snelheid, maar wel minstens een paar keer.',
+    marks: [[0, 'sneller'], [.3, 'slimmer'], [.56, 'meer']] },
+  { t: 'Amdahl', meta: 'waarom het laatste stukje telt', title: 'Het laatste stukje',
+    txt: "Stel dat AI een deel van het werk van een onderzoeker 50 keer zo snel doet. Neemt AI de helft over, dan gaat het geheel maar 2 keer zo snel: je wacht op het menselijke deel. Bij 90 procent wordt het 8,5 keer. Bij 99 procent ruim 30 keer. De grote sprong komt pas als bijna alles geautomatiseerd is.",
+    fact: '<b>De wet van Amdahl:</b> het traagste stuk van een proces bepaalt hoe snel het geheel kan gaan. Daarom maakt het zo veel uit of AI 90 of 99 procent van het onderzoek kan doen.',
+    marks: [[0, '50% geautomatiseerd'], [.33, '90%'], [.62, '99%']] },
+  { t: 'wie wint?', meta: 'de wedloop', title: 'Ideeën worden moeilijker',
+    txt: "Er is een tegenkracht. Elk volgend idee is moeilijker te vinden. Labs moeten nu al elk jaar vier keer zoveel rekenkracht en twee keer zoveel mensen inzetten, alleen om hetzelfde tempo te houden. De vraag is welke curve harder groeit: de moeite per idee, of de denkkracht die AI erin stopt.",
+    fact: '<b>Recursieve zelfverbetering (RSI):</b> AI maakt betere AI, die weer sneller betere AI maakt. Dat werkt alleen zolang de onderzoekers sneller beter worden dan de ideeën moeilijker worden.',
+    marks: [[0, 'de berg wordt steiler'], [.4, 'de AI-onderzoekers'], [.7, 'wie wint?']] },
+  { t: '50 / 50', meta: 'twee scenario’s', title: 'Singulariteit of vonk',
+    txt: "Wint de AI, dan volgt een ‘software-only singulariteit’: binnen maanden een superintelligentie, tot aan de grens van wat de huidige chips kunnen. Winnen de ideeën, dan wordt het een ‘vonk’: drie tot zes jaar vooruitgang in één jaar, en daarna wachten op meer chips. Patel geeft beide scenario’s even veel kans.",
+    fact: '<b>Even ter vergelijking:</b> volgens Patel moeten labs hun onderzoeksrekenkracht nu elk jaar verviervoudigen voor een constant tempo. Ook de ‘bescheiden’ vonk betekent jaren vooruitgang in een paar maanden.',
+    marks: [[0, 'nu'], [.3, 'software-only singulariteit'], [.55, 'de vonk']] },
+  { t: '12 maanden', meta: 'hoe groot is een vonk?', title: 'Van limerick tot Fields-medaille',
+    txt: "Zelfs de vonk is enorm. Het is als de sprong van GPT-3.5, dat een limerick kon schrijven en simpele Python aanvulde, naar wat Patel ‘GPT-6 Astra’ noemt: hele videogames bouwen en wiskunde op het niveau van een Fields-medaille. In twaalf maanden. En daarna kan er nog zo’n sprong komen.",
+    fact: '<b>Nóg zo’n sprong, vanaf 2027 of 2028:</b> beter dan Nvidia in het ontwerpen van AI-chips, meer verdienen dan Citadel of Jane Street met dezelfde markttoegang, en een supergeleider bij kamertemperatuur vinden met een lab op afstand.',
+    marks: [[0, 'GPT-3.5'], [.3, '12 maanden later'], [.6, 'en nóg zo’n sprong']] },
+  { t: 'evolutie', meta: 'waarom een simpel cijfer genoeg kan zijn', title: 'Een grove scheidsrechter',
+    txt: "De evolutie stelde maar één simpele vraag: gaan je genen door? Toch moesten onze voorouders daarvoor van alles leren: jagen, roofdieren afweren, hun plek in de groep houden. Het resultaat was een brein dat bijna alles kan leren. Patel denkt dat AI-training net zo werkt: een simpele score, maar taken die zo rijk zijn dat er een algemene leerling uit groeit.",
+    fact: '<b>Het begint al:</b> Claude Code en Codex vinden zelf hun weg in onbekende projecten. Modellen werden ook beter in dingen die niets met code of wiskunde te maken hebben, zoals Patels eigen onderzoekswerk en het sociale bluffspel Blood on the Clocktower.',
+    marks: [[0, 'evolutie'], [.3, 'AI-training'], [.62, 'een algemene leerling']] },
+  { t: 'meta-leren', meta: 'superintelligentie als snelle leerling', title: 'Leren leren',
+    txt: "Het meeste waardevolle werk is niet in een datacenter te beoordelen. Patel denkt dat dat niet uitmaakt. AI leert dan algemene vaardigheden: informatie zoeken, plannen, doorzetten, samenwerken. Getraind in gesimuleerde economieën, of door de geschiedenis te voorspellen. Daarna leert hij in een paar maanden elk vak, door met duizenden kopieën tegelijk mee te kijken.",
+    fact: '<b>Ook mensen kunnen dat:</b> Napoleon stapelde op zijn 27e de overwinningen op. Rockefeller runde op zijn 25e een grote raffinaderij, twee jaar nadat hij in de olie begon. Patels mediaan: AI op topniveau in de meeste vakken rond 2028 of 2029.',
+    marks: [[0, 'kopiëren'], [.15, 'oefenwerelden'], [.6, 'samenvoegen']] },
+  { t: 'bezwaren', meta: 'en de tegenargumenten', title: 'Stenen op de helling',
+    txt: "Patel loopt de bezwaren langs. Modellen leren niet bij tijdens het werk? Dat is zelf een te meten onderzoeksprobleem. Wie kiest wat je moet meten? Ook de transformer won gewoon op een vertaalbenchmark. Te weinig data? AI verzamelt zelf data. Te weinig rekenkracht? De eerste transformer kostte omgerekend zo’n 50 dollar.",
+    fact: '<b>Rekenkracht genoeg:</b> eind 2027 kan OpenAI duizenden AI-onderzoekers elk ongeveer om de vier dagen een trainingsrun op GPT-3-schaal geven. Toch houdt Patel 25 procent kans dat het leerprobleem de komende jaren niet wordt opgelost.',
+    marks: [[0, 'vier bezwaren'], [.15, 'continu leren'], [.35, 'onderzoekssmaak'], [.55, 'data'], [.75, 'rekenkracht']] },
+  { t: '2028?', meta: 'Patels verwachting', title: 'Jij bent hier',
+    txt: "Patels mediaan: rond 2028 zijn geautomatiseerde onderzoekers zo goed als de beste menselijke AI-onderzoekers, als labs niet bewust afremmen. Het kan al in 2027. Er is 25 procent kans dat het pas na 2032 gebeurt. En dan, rond 2030: een superintelligentie die voor ons is wat wij voor chimpansees zijn.",
+    fact: '<b>Zes maanden eerder</b> dacht Patel nog dat superintelligentie het grootste deel van een decennium weg was. Het essay staat op dwarkesh.com: <i>The avalanche that hit math is coming for AI development</i> (13 november 2026).',
+    marks: [[0, 'nov 2026'], [.2, '2027'], [.36, '2028'], [.55, '2030'], [.72, 'na 2032?'], [.85, 'jij bent hier']] },
+];
+const DUR = 12, TOTAL = DUR * SCENES.length;
+const W = 960, H = 540, TAU = Math.PI * 2;
+
+const cv = document.getElementById('scene');
+const ctx = cv.getContext('2d');
+let T = 0, playing = true, last = performance.now();
+
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const ease = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+const easeOut = t => 1 - Math.pow(1 - t, 3);
+const span = (p, a, b) => clamp((p - a) / (b - a));
+const hash = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const mixRGB = (a, b, t) => { const A = hex(a), B = hex(b); return A.map((v, i) => Math.round(lerp(v, B[i], clamp(t)))).join(','); };
+const mix = (a, b, t) => `rgb(${mixRGB(a, b, t)})`;
+const nl = n => Math.round(n).toLocaleString('nl-NL');
+const dec = (n, d = 1) => n.toFixed(d).replace('.', ',');
+
+const INK = '#f4efe4', MUT = 'rgba(244,239,228,.68)', DIM = 'rgba(244,239,228,.42)', ACC = '#e0a845', CYAN = '#8fd8ff', SNOW = '#eef4ff', GREEN = '#8fe0a0', RED = '#ff7a6a';
+const GD = '224,168,69', CY = '120,210,255', SN = '220,235,255';
+const FONT = { serif: '"Young Serif", Georgia, serif', sans: '"Instrument Sans", system-ui, sans-serif', mono: '"IBM Plex Mono", ui-monospace, Consolas, monospace' };
+
+/* ---------- drawing helpers ---------- */
+function bg(col = '#03040a') { ctx.globalAlpha = 1; ctx.fillStyle = col; ctx.fillRect(0, 0, W, H); }
+function sky(top, bot) {
+  const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, top); g.addColorStop(1, bot);
+  ctx.globalAlpha = 1; ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+}
+const STARS = Array.from({ length: 240 }, (_, i) => [hash(i * 3.1 + 1) * W, hash(i * 7.7 + 2) * H, .6 + hash(i * 5.3 + 3) * 1.2, hash(i * 9.1 + 4) * 6]);
+function stars(a, yMax = H) {
+  if (a <= 0) return;
+  ctx.fillStyle = '#fff';
+  for (const [x, y, m, tw] of STARS) {
+    if (y > yMax) continue;
+    ctx.globalAlpha = a * (.5 + .5 * Math.sin(T * 1.3 + tw)); ctx.fillRect(x, y, m, m);
+  }
+  ctx.globalAlpha = 1;
+}
+function snowfall(a, lt) {
+  if (a <= 0) return;
+  ctx.fillStyle = SNOW;
+  for (let k = 0; k < 90; k++) {
+    const x = (hash(k * 2.3) * W + Math.sin(lt * .7 + k) * 14) % W, y = (hash(k * 4.1) * H + lt * (14 + hash(k) * 22)) % H;
+    ctx.globalAlpha = a * (.25 + .5 * hash(k * 6.6)); ctx.beginPath(); ctx.arc(x, y, .8 + hash(k * 8.8) * 1.4, 0, TAU); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+function glow(x, y, r, a, col) {
+  if (r <= 0 || a <= 0) return;
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, `rgba(${col},${a})`); g.addColorStop(1, `rgba(${col},0)`);
+  const op = ctx.globalCompositeOperation; ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = 1; ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  ctx.globalCompositeOperation = op;
+}
+function text(s, x, y, o = {}) {
+  const a = o.a ?? 1; if (a <= 0) return;
+  ctx.globalAlpha = a; ctx.fillStyle = o.col || INK;
+  ctx.font = `${o.w || 500} ${o.size || 12}px ${FONT[o.f || 'mono']}`;
+  ctx.textAlign = o.align || 'left'; ctx.fillText(s, x, y);
+  ctx.textAlign = 'left'; ctx.globalAlpha = 1;
+}
+function tag(x, y, s, a, acc, right) {
+  if (a <= 0) return;
+  ctx.font = `500 12px ${FONT.mono}`;
+  const w = ctx.measureText(s).width + 12;
+  if (right) x -= w;
+  ctx.globalAlpha = a; ctx.fillStyle = 'rgba(8,9,16,.78)'; ctx.fillRect(x, y - 15, w, 20);
+  if (acc) { ctx.fillStyle = acc; ctx.fillRect(x, y - 15, 2, 20); }
+  ctx.fillStyle = INK; ctx.fillText(s, x + 6, y); ctx.globalAlpha = 1;
+}
+function path(pts, col, w = 2, a = 1, dash) {
+  if (pts.length < 2 || a <= 0) return;
+  ctx.globalAlpha = a; ctx.strokeStyle = col; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  if (dash) ctx.setLineDash(dash);
+  ctx.beginPath(); pts.forEach((q, k) => k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.stroke();
+  ctx.setLineDash([]); ctx.globalAlpha = 1;
+}
+function disc(x, y, r, col, a = 1) { if (a <= 0) return; ctx.globalAlpha = a; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); ctx.globalAlpha = 1; }
+function box(x, y, w, h, fill, stroke, a = 1) {
+  if (a <= 0) return;
+  ctx.globalAlpha = a;
+  if (fill) { ctx.fillStyle = fill; ctx.fillRect(x, y, w, h); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1.5; ctx.strokeRect(x + .5, y + .5, w - 1, h - 1); }
+  ctx.globalAlpha = 1;
+}
+function axes(x0, y0, x1, y1) { path([[x0, y1], [x0, y0], [x1, y0]], 'rgba(244,239,228,.45)', 1.2); }
+// stick figure, feet at (x, y), about 57 px tall at s = 1
+function figure(x, y, s, o = {}) {
+  const col = o.col || INK, ar = o.arms || 0, L = o.walk !== undefined ? Math.sin(o.walk) * 7 : 4;
+  ctx.save(); ctx.globalAlpha = o.a ?? 1; ctx.translate(x, y); ctx.rotate(o.lean || 0); ctx.scale(s, s);
+  ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-L, 0); ctx.lineTo(0, -22); ctx.lineTo(L, 0);
+  ctx.moveTo(0, -22); ctx.lineTo(0, -44);
+  if (o.push) { ctx.moveTo(0, -40); ctx.lineTo(14, -36); ctx.moveTo(0, -38); ctx.lineTo(13, -30); }
+  else { ctx.moveTo(-10, lerp(-24, -58, ar)); ctx.lineTo(0, -40); ctx.lineTo(10, lerp(-24, -58, ar)); }
+  ctx.stroke();
+  ctx.beginPath(); ctx.arc(0, -51, 6, 0, TAU); ctx.fill();
+  ctx.restore();
+}
+function orb(x, y, r, a, col, n, lt) {
+  if (a <= 0) return;
+  glow(x, y, r * 2.4, .4 * a, col);
+  ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = `rgb(${col})`;
+  for (let k = 0; k < n; k++) {
+    const ang = hash(k * 3.1) * TAU + lt * (.3 + hash(k * 1.7) * .9) * (k % 2 ? 1 : -1), d = r * (.25 + .85 * hash(k * 5.9));
+    ctx.globalAlpha = a * (.4 + .6 * hash(k * 2.2));
+    ctx.fillRect(x + Math.cos(ang) * d - 1, y + Math.sin(ang) * d * .7 - 1, 2, 2);
+  }
+  ctx.restore();
+  ctx.globalAlpha = a; ctx.strokeStyle = `rgba(${col},.85)`; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.stroke(); ctx.globalAlpha = 1;
+}
+
+/* ---------- the mountain and the avalanche ---------- */
+const SLOPE = s => [lerp(790, 220, s), 96 + 384 * Math.pow(s, 1.15)];
+function mountain(lt, snowA = 1) {
+  sky('#040817', '#15203c'); stars(.55, 330);
+  glow(170, 90, 70, .22, '230,240,255'); disc(170, 90, 15, '#e9eefb');
+  // far ridge
+  ctx.globalAlpha = 1; ctx.fillStyle = '#0d1426';
+  ctx.beginPath(); ctx.moveTo(0, 400); ctx.lineTo(120, 300); ctx.lineTo(260, 360); ctx.lineTo(420, 250); ctx.lineTo(560, 340); ctx.lineTo(960, 280); ctx.lineTo(960, 540); ctx.lineTo(0, 540); ctx.fill();
+  // main mountain: the left face is the slope
+  ctx.fillStyle = '#18213a';
+  ctx.beginPath();
+  for (let k = 0; k <= 40; k++) { const [x, y] = SLOPE(k / 40); k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+  ctx.lineTo(130, 540); ctx.lineTo(960, 540); ctx.lineTo(960, 380); ctx.lineTo(880, 250); ctx.closePath(); ctx.fill();
+  // snow on the slope
+  ctx.globalAlpha = .9 * snowA; ctx.fillStyle = '#c9d6ee';
+  ctx.beginPath();
+  for (let k = 0; k <= 40; k++) { const [x, y] = SLOPE(k / 40 * .2); k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+  ctx.lineTo(705, 182); ctx.lineTo(742, 166); ctx.lineTo(782, 186); ctx.lineTo(836, 175); ctx.closePath(); ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#0a0f1e'; ctx.fillRect(0, 480, W, 60);
+  snowfall(.5, lt);
+}
+function avalanche(front, lt, a = 1) {
+  if (front <= 0 || a <= 0) return;
+  for (let k = 0; k < 340; k++) {
+    const r = hash(k * 1.37), s = front - r * r * .55 * front;
+    if (s < 0) continue;
+    const [x, y] = SLOPE(Math.min(1, s)), h = (6 + 80 * front) * hash(k * 2.71) * (1 - r * .6);
+    const jx = Math.sin(lt * 3 + k) * 5 + (hash(k * 3.9) - .5) * 30 * front;
+    ctx.globalAlpha = a * (.25 + .5 * hash(k * 5.1)); ctx.fillStyle = k % 5 ? SNOW : '#b8c8e6';
+    ctx.beginPath(); ctx.arc(x + jx, y - h + 4, 3 + hash(k * 7.3) * 12 * (.3 + front), 0, TAU); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  const [fx, fy] = SLOPE(Math.min(1, front));
+  glow(fx, fy - 20, 60 + 90 * front, .35 * a, SN);
+}
+
+/* ---------- scenes ---------- */
+function scene0(p, lt) { // the snowball that becomes an avalanche
+  mountain(lt);
+  const roll = span(p, .12, .38), front = ease(span(p, .38, .86));
+  if (p < .4) {
+    const [x, y] = SLOPE(roll * .2), r = 3 + roll * 9;
+    glow(x, y - r, 30, .4, SN); disc(x, y - r, r, SNOW);
+  }
+  avalanche(front, lt);
+  // tiny humans at the foot of the mountain
+  const look = span(p, .5, .6);
+  for (let k = 0; k < 4; k++) figure(250 - k * 26, 480, .5, { col: '#c9a86a', arms: look * (k % 2 ? 1 : .6) });
+  text('WISKUNDIGEN', 210, 500, { size: 9, col: DIM, align: 'center', a: span(p, .2, .3) });
+  const fl = span(p, .84, .9) * (1 - span(p, .9, 1));
+  if (fl > 0) { ctx.fillStyle = `rgba(235,242,255,${.9 * fl})`; ctx.fillRect(0, 0, W, H); }
+  const q = span(p, .9, .96);
+  if (q > 0) {
+    ctx.fillStyle = `rgba(3,4,10,${.6 * q})`; ctx.fillRect(0, 0, W, H);
+    text('“They do not fall a little;', 640, 200, { f: 'serif', w: 400, size: 30, align: 'center', a: q });
+    text('they crash and shatter.”', 640, 240, { f: 'serif', w: 400, size: 30, align: 'center', a: q });
+    text('JOHN STEINBECK · EAST OF EDEN', 640, 276, { size: 11, col: ACC, align: 'center', a: q });
+  }
+}
+
+const MATH = [[2023.0, 380, '2023 · 4 cijfers optellen: lukt niet'], [2024.0, 350, '2024 · een paar wedstrijdsommen'], [2025.55, 290, 'juli 2025 · goud op de IMO'],
+  [2026.25, 200, '2026 · open Erdős-problemen'], [2026.8, 80, 'okt 2026 · Navier–Stokes in 88 uur']];
+function scene1(p, lt) { // the math timeline
+  bg(); stars(.3);
+  const X0 = 360, X1 = 900, Y0 = 400, Y1 = 60, X = y => lerp(X0, X1, (y - 2023) / 4.1);
+  axes(X0, Y0, X1 + 10, Y1 - 10);
+  text('WAT AI KAN IN WISKUNDE', X0 + 8, Y1 - 12, { size: 10, col: DIM });
+  for (const y of [2023, 2024, 2025, 2026, 2027]) text(String(y), X(y), Y0 + 18, { size: 10, col: DIM, align: 'center' });
+  const d = span(p, .04, .78) * (MATH.length - 1), pts = [[X(MATH[0][0]), MATH[0][1]]];
+  for (let j = 1; j < MATH.length; j++) {
+    const f = clamp(d - (j - 1)); if (f <= 0) break;
+    const a = MATH[j - 1], b = MATH[j], ef = ease(f);
+    for (let s = 1; s <= 12; s++) { const t = ef * s / 12; pts.push([lerp(X(a[0]), X(b[0]), t), lerp(a[1], b[1], t * t)]); }
+  }
+  path(pts, ACC, 3);
+  const tip = pts[pts.length - 1]; glow(tip[0], tip[1], 30, .5, GD);
+  MATH.forEach(([yr, y, s], j) => {
+    const a = j === 0 ? span(p, 0, .04) : clamp((d - j + .15) * 4), x = X(yr);
+    if (a <= 0) return;
+    path([[x, y], [x, y - 22]], INK, 1.5, a);
+    ctx.globalAlpha = a; ctx.fillStyle = j === 4 ? ACC : CYAN; ctx.beginPath(); ctx.moveTo(x, y - 22); ctx.lineTo(x + 13, y - 18); ctx.lineTo(x, y - 14); ctx.fill(); ctx.globalAlpha = 1;
+    disc(x, y, 3.5, INK, a);
+    if (j < 3) tag(x + 12, y + 18, s, a, CYAN); else tag(x - (j === 4 ? 40 : 12), y + (j === 4 ? 10 : 18), s, a, j === 4 ? ACC : CYAN, true);
+  });
+  const burst = span(p, .78, .9);
+  if (burst > 0) {
+    const x = X(2026.8), y = 80;
+    glow(x, y, 40 + 120 * burst, .7 * (1 - burst * .6), GD);
+    for (let k = 0; k < 14; k++) { const ang = k / 14 * TAU, r0 = 10 + 30 * burst, r1 = r0 + 18; path([[x + Math.cos(ang) * r0, y + Math.sin(ang) * r0], [x + Math.cos(ang) * r1, y + Math.sin(ang) * r1]], ACC, 2, 1 - burst); }
+  }
+}
+
+function card(x, y, col, mark, a) {
+  if (a <= 0) return;
+  box(x - 14, y - 10, 28, 20, '#0d1220', col, a);
+  ctx.globalAlpha = a; ctx.fillStyle = col; ctx.fillRect(x - 9, y - 5, 14, 1.5); ctx.fillRect(x - 9, y - 1, 18, 1.5); ctx.fillRect(x - 9, y + 3, 10, 1.5); ctx.globalAlpha = 1;
+  if (mark) text(mark, x + 13, y - 11, { size: 13, col, a, align: 'center' });
+}
+function belt(y, lt, gateLbl, row, a, verify) {
+  if (a <= 0) return { tried: 0, ok: 0 };
+  const GX = 690;
+  box(370, y - 34, 70, 60, 'rgba(120,210,255,.08)', CYAN, a);
+  text('AI', 405, y + 2, { f: 'serif', w: 400, size: 20, col: CYAN, align: 'center', a });
+  path([[440, y + 18], [920, y + 18]], 'rgba(244,239,228,.35)', 1.5, a);
+  for (let k = 0; k < 20; k++) { const x = 440 + ((k * 24 + lt * 110) % 480); path([[x, y + 21], [x - 6, y + 25]], 'rgba(244,239,228,.2)', 1, a); }
+  path([[GX, y - 40], [GX, y + 18]], verify ? GREEN : 'rgba(244,239,228,.4)', 2, a, verify ? null : [4, 4]);
+  text(gateLbl, GX, y - 50, { size: 10, col: verify ? GREEN : DIM, align: 'center', a });
+  let tried = 0, ok = 0;
+  for (let k = 0; k < 40; k++) {
+    const age = lt - row - k * .32; if (age < 0) break;
+    const x = 455 + age * 120; if (x > 940) continue;
+    const good = hash(k * 3.3 + row) < .28;
+    if (x < GX) { card(x, y, INK, '', a); continue; }
+    tried++;
+    if (!verify) { card(x, y, DIM, '?', a); continue; }
+    if (good) { ok++; card(x, y - Math.min(18, (x - GX) * .3), GREEN, '✓', a); }
+    else card(x, y + (x - GX) * .5, RED, '✗', a * (1 - clamp((x - GX) / 90)));
+  }
+  return { tried, ok };
+}
+function scene2(p, lt) { // why math fell first: answers can be checked
+  bg('#04060d'); stars(.2);
+  const a1 = span(p, 0, .05);
+  text('WISKUNDE', 370, 112, { size: 11, col: ACC, a: a1 });
+  const r = belt(190, lt, 'BEWIJSCHECKER', 0, a1, true);
+  const n = Math.max(r.tried, 1);
+  text(`pogingen ${r.tried} · goedgekeurd ${r.ok}`, 920, 112, { size: 11, col: MUT, align: 'right', a: a1 });
+  path([[920, 122], [920 - 160 * r.ok / n, 122]], GREEN, 3, a1);
+  const a2 = span(p, .5, .58);
+  text('EEN BEDRIJF RUNNEN · EEN RECHTSZAAK WINNEN', 370, 302, { size: 11, col: ACC, a: a2 });
+  belt(380, lt, 'WIE BEOORDEELT DIT?', p > .5 ? .5 * DUR : 999, a2, false);
+}
+
+function scene3(p, lt) { // AI research is measurable too
+  bg(); stars(.25);
+  const X0 = 360, X1 = 900, Y0 = 400, Y1 = 70, N = 70;
+  axes(X0, Y0, X1 + 10, Y1 - 10);
+  text('REKENKRACHT NODIG VOOR DEZELFDE KWALITEIT', X0 + 8, Y1 - 12, { size: 10, col: DIM });
+  text('EXPERIMENTEN →', X1 + 10, Y0 + 20, { size: 10, col: DIM, align: 'right' });
+  const d = span(p, .04, .82) * N, Y = c => Y0 - 12 - (c / 1.4) * (Y0 - Y1 - 30);
+  let best = 9, step = [];
+  for (let k = 0; k < N; k++) {
+    if (k > d) break;
+    const c = Math.exp(-2.1 * k / N) * (.55 + .85 * hash(k * 3.3)), x = lerp(X0 + 12, X1 - 12, k / N), y = Y(c);
+    const fresh = clamp(1 - (d - k) / 3);
+    disc(x, y, 2.6, CYAN, .55 + .45 * fresh);
+    if (c < best) {
+      if (step.length) step.push([x, step[step.length - 1][1]]);
+      best = c; step.push([x, y]);
+      if (fresh > 0) glow(x, y, 26, .6 * fresh, GD);
+    }
+  }
+  if (step.length) { step.push([lerp(X0 + 12, X1 - 12, Math.min(d, N) / N), step[step.length - 1][1]]); path(step, ACC, 2.5); }
+  tag(X1, Y1 + 10, 'record: steeds minder rekenkracht', span(p, .3, .38), ACC, true);
+  [['pretraining · kwaliteit per FLOP', .55], ['post-training · hoe snel leert het iets nieuws?', .65], ['inferentie · snelheid en geheugen', .75]]
+    .forEach(([s, t], k) => tag(X1, Y1 + 50 + k * 26, s, span(p, t, t + .06), CYAN, true));
+}
+
+function bar(x, base, w, h, col, a) {
+  if (a <= 0) return;
+  const g = ctx.createLinearGradient(0, base - h, 0, base);
+  g.addColorStop(0, `rgba(${col},.95)`); g.addColorStop(1, `rgba(${col},.25)`);
+  ctx.globalAlpha = a; ctx.fillStyle = g; ctx.fillRect(x - w / 2, base - h, w, h); ctx.globalAlpha = 1;
+  glow(x, base - h, w, .4 * a, col);
+}
+function scene4(p, lt) { // evidence: AI already speeds up AI research
+  bg(); stars(.25);
+  const base = 360, MAXH = 220;
+  path([[380, base], [910, base]], 'rgba(244,239,228,.4)', 1.2);
+  const cols = [
+    { x: 560, s: .04, v0: 1000, v1: 7000, max: 8000, lab: 'OPENAI', l1: 'agent-uitgaven per dag', l2: 'zwaarste 10% onderzoekers', f: v => '$' + nl(Math.round(v / 100) * 100), from: 'begin zomer: $1.000', col: CY },
+    { x: 800, s: .42, v0: 1, v1: 2, max: 2.3, lab: 'METR', l1: 'tempo van vooruitgang', l2: 'bij Anthropic', f: v => '×' + dec(v), from: 'een jaar eerder: ×1', col: GD },
+  ];
+  for (const c of cols) {
+    const a = span(p, c.s, c.s + .04), d = easeOut(span(p, c.s + .04, c.s + .2)), v = lerp(c.v0, c.v1, d), h = MAXH * v / c.max;
+    if (a <= 0) continue;
+    path([[c.x - 40, base - MAXH * c.v0 / c.max], [c.x + 40, base - MAXH * c.v0 / c.max]], 'rgba(244,239,228,.5)', 1, a, [3, 4]);
+    bar(c.x, base, 56, h, c.col, a);
+    text(c.f(v), c.x, base - h - 14, { f: 'serif', w: 400, size: 28, align: 'center', a });
+    text(c.lab, c.x, base + 20, { size: 11, col: c.col === GD ? ACC : CYAN, align: 'center', a });
+    text(c.l1, c.x, base + 38, { f: 'sans', size: 12, col: MUT, align: 'center', a });
+    text(c.l2, c.x, base + 54, { f: 'sans', size: 12, col: MUT, align: 'center', a });
+    text(c.from, c.x, base - MAXH * c.v0 / c.max + 14, { size: 9, col: DIM, align: 'center', a: a * (1 - d * .4) });
+  }
+}
+
+// Anthropic: share of model R&D work by level of AI involvement (cumulative from the bottom, read off the chart)
+const ANTH = {
+  months: ['aug', 'sep', 'okt', 'nov', 'dec', 'jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug'],
+  leads:  [0, 0, 0, 0, 0, 0, .5, 2, 7, 12, 18, 22, 26],
+  collab: [3, 4, 5, 6, 8, 22, 55, 58, 85, 88, 91, 94, 95],
+  assist: [55, 66, 70, 79, 86, 90, 94, 96, 98, 99, 100, 100, 100],
+  minimal: [97, 98, 99, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100],
+};
+function sceneAnth(p, lt) { // who does the work at Anthropic
+  bg(); stars(.2);
+  const X0 = 490, X1 = 920, Y0 = 400, Y1 = 110, n = ANTH.months.length;
+  const X = i => lerp(X0, X1, i / n), Y = v => lerp(Y0, Y1, v / 100);
+  text('ANTHROPIC · AANDEEL VAN HET R&D-WERK, PER ROL VAN CLAUDE', X0, Y1 - 24, { size: 10, col: DIM });
+  for (const v of [0, 25, 50, 75, 100]) { text(v + '%', X0 - 8, Y(v) + 4, { size: 10, col: DIM, align: 'right' }); path([[X0, Y(v)], [X1, Y(v)]], 'rgba(244,239,228,.06)', 1); }
+  [[0, 'aug 2025'], [2, 'okt'], [4, 'dec'], [6, 'feb 2026'], [8, 'apr'], [10, 'jun'], [12, 'aug']]
+    .forEach(([i, s]) => text(s, X(i + .5), Y0 + 18, { size: 10, col: DIM, align: 'center' }));
+  const rx = lerp(X0, X1, ease(span(p, .04, .8)));
+  ctx.save(); ctx.beginPath(); ctx.rect(X0, Y1 - 2, rx - X0, Y0 - Y1 + 4); ctx.clip();
+  const layer = (vals, col) => {
+    ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(X0, Y0);
+    vals.forEach((v, i) => { ctx.lineTo(X(i), Y(v)); ctx.lineTo(X(i + 1), Y(v)); });
+    ctx.lineTo(X1, Y0); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#03040a'; ctx.lineWidth = 1.5; ctx.beginPath();
+    vals.forEach((v, i) => { i ? ctx.lineTo(X(i), Y(v)) : ctx.moveTo(X(i), Y(v)); ctx.lineTo(X(i + 1), Y(v)); }); ctx.stroke();
+  };
+  ctx.globalAlpha = 1;
+  layer(ANTH.months.map(() => 100), '#3a3329');
+  layer(ANTH.minimal, '#6b5843');
+  layer(ANTH.assist, '#8f6d4d');
+  layer(ANTH.collab, '#b8875b');
+  layer(ANTH.leads, '#b5412b');
+  ctx.restore();
+  const lab = (s, x, y, col = INK) => text(s, x, y, { f: 'sans', w: 500, size: 13, col, a: clamp((rx - x - 10) / 30) });
+  lab('minimale AI', X(.3), Y(80));
+  lab('AI assisteert', X(1.3), Y(25));
+  lab('AI werkt samen', X(8.4), Y(55));
+  lab('AI leidt', X(10.6), Y(8), '#fff');
+  const e = span(p, .8, .86);
+  if (e > 0) {
+    glow(X1, Y(26), 50, .5 * e, '230,110,80');
+    text('26%', X1 - 4, Y(26) - 10, { f: 'serif', w: 400, size: 26, align: 'right', a: e });
+    tag(X1, Y0 + 46, '‘AI leidt’ · feb 2026: <1% · aug 2026: 26%', span(p, .88, .93), '#e0704f', true);
+  }
+}
+
+const EVO = [
+  { y: 92, col: ACC, rgb: GD, name: 'Evolutie', q: 'beoordeeld op: gaan je genen door?', items: ['jagen', 'roofdieren afweren', 'je plek in de groep houden'], s: .04, fill: 'rgba(224,168,69,.1)' },
+  { y: 262, col: CYAN, rgb: CY, name: 'AI-training', q: 'beoordeeld op: haal je een goede score?', items: ['wetenschappelijke doorbraken', 'complexe agentsamenlevingen', 'het nieuws van volgende maand voorspellen'], s: .3, fill: 'rgba(120,210,255,.08)' },
+];
+function sceneEvo(p, lt) { // a crude grader builds a general-purpose learner
+  bg(); stars(.25);
+  const BX = 750, BY = 125, BW = 185, BH = 265;
+  text('MOET DAARVOOR GOED WORDEN IN', 440, 58, { size: 10, col: DIM, a: span(p, 0, .05) });
+  text('EN DAT BOUWT', BX, 58, { size: 10, col: DIM, a: span(p, .55, .6) });
+  for (const r of EVO) {
+    const a = span(p, r.s, r.s + .05);
+    text(r.name, 440, r.y + 4, { f: 'serif', w: 400, size: 21, col: r.col, a });
+    text(r.q, 440, r.y + 24, { f: 'sans', size: 12, col: MUT, a });
+    r.items.forEach((s, k) => {
+      const b = span(p, r.s + .07 + k * .05, r.s + .11 + k * .05), y = r.y + 38 + k * 34;
+      box(440 + (1 - easeOut(b)) * 20, y, 250, 28, r.fill, `rgba(${r.rgb},.45)`, b);
+      text(s, 565 + (1 - easeOut(b)) * 20, y + 18, { f: 'sans', size: 12, align: 'center', a: b });
+    });
+    const ar = span(p, r.s + .24, r.s + .28), ay = r.y + 38 + 48;
+    path([[700, ay], [736, ay]], r.col, 1.5, ar);
+    if (ar > 0) { ctx.globalAlpha = ar; ctx.fillStyle = r.col; ctx.beginPath(); ctx.moveTo(742, ay); ctx.lineTo(733, ay - 5); ctx.lineTo(733, ay + 5); ctx.fill(); ctx.globalAlpha = 1; }
+    if (p > .62) for (let k = 0; k < 3; k++) { const t = (lt * .8 + k / 3) % 1; glow(lerp(700, 742, t), ay, 8, .8 * (1 - t), r.rgb); }
+  }
+  const bx = span(p, .58, .64), lit = span(p, .64, .76);
+  if (bx > 0) {
+    glow(BX + BW / 2, BY + BH / 2, 180, .22 * lit, '255,214,140');
+    box(BX, BY, BW, BH, 'rgba(255,240,210,.05)', ACC, bx);
+    text('Een algemene', BX + BW / 2, BY + BH / 2 - 6, { f: 'serif', w: 400, size: 24, align: 'center', a: lit });
+    text('leerling', BX + BW / 2, BY + BH / 2 + 24, { f: 'serif', w: 400, size: 24, align: 'center', a: lit });
+    text('leert elk vak snel bij', BX + BW / 2, BY + BH / 2 + 52, { f: 'sans', size: 12, col: MUT, align: 'center', a: span(p, .76, .82) });
+  }
+}
+
+const BLOCKS = ['attention', 'residuele verbindingen', 'layer norm', 'Adam', 'MLP-lagen', 'positiecodering', 'warmup van de leersnelheid'];
+function scene5(p, lt) { // the transformer: a stack of known pieces
+  bg(); stars(.3);
+  const cx = 650, base = 420, bw = 230, bh = 32;
+  path([[520, base], [860, base]], 'rgba(244,239,228,.4)', 1.2);
+  BLOCKS.forEach((s, k) => {
+    const t0 = .04 + k * .085, d = span(p, t0, t0 + .07);
+    if (d <= 0) return;
+    const ty = base - (k + 1) * (bh + 4), y = lerp(-40, ty, easeOut(d)), wob = k === 0 && p < .12 ? Math.sin(lt * 10) * 3 : 0;
+    const lit = span(p, .7, .76);
+    box(cx - bw / 2 + wob, y, bw, bh, k === 0 ? 'rgba(120,210,255,.18)' : 'rgba(120,210,255,.08)', mix('#8fd8ff', '#e0a845', lit), 1);
+    text(s, cx + wob, y + 21, { size: 13, align: 'center', col: k === 0 ? CYAN : INK });
+  });
+  if (p > .1 && p < .3) tag(cx + bw / 2 + 12, base - 18, 'alleen: verliest', span(p, .1, .14) * (1 - span(p, .26, .3)), RED);
+  const top = base - BLOCKS.length * (bh + 4), lit = span(p, .7, .76);
+  if (lit > 0) {
+    glow(cx, top + 120, 230, .25 * lit, GD);
+    text('TRANSFORMER', cx, top - 26, { f: 'serif', w: 400, size: 32, col: ACC, align: 'center', a: lit });
+    text('2017 · “Attention Is All You Need”', cx, top - 8, { size: 10, col: MUT, align: 'center', a: lit });
+  }
+  tag(cx + bw / 2 + 12, top + 40, '± 2 jaar te laat?', span(p, .8, .85), ACC);
+  tag(cx + bw / 2 + 12, top + 70, 'Claude 7 kan dit', span(p, .87, .92), CYAN);
+}
+
+function scene6(p, lt) { // faster, smarter, more
+  bg(); stars(.25);
+  const P = [[450, .04, 'SNELLER'], [660, .3, 'SLIMMER'], [865, .56, 'MEER']], cy = 220;
+  P.forEach(([x, s, l]) => text(l, x, 100, { size: 12, col: ACC, align: 'center', a: span(p, s, s + .05) }));
+  // faster: a clock that spins faster and faster
+  const a1 = span(p, .04, .09);
+  if (a1 > 0) {
+    ctx.globalAlpha = a1; ctx.strokeStyle = CYAN; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(450, cy, 58, 0, TAU); ctx.stroke(); ctx.globalAlpha = 1;
+    for (let k = 0; k < 12; k++) { const g = k / 12 * TAU; path([[450 + Math.cos(g) * 50, cy + Math.sin(g) * 50], [450 + Math.cos(g) * 56, cy + Math.sin(g) * 56]], CYAN, 1.5, a1); }
+    const sp = 1 + 30 * span(p, .08, .3), ang = lt * sp * 1.2 - Math.PI / 2;
+    path([[450, cy], [450 + Math.cos(ang) * 46, cy + Math.sin(ang) * 46]], INK, 2, a1);
+    path([[450, cy], [450 + Math.cos(ang / 12) * 30, cy + Math.sin(ang / 12) * 30]], INK, 3, a1);
+    text('×10 tempo · 24/7', 450, cy + 90, { size: 11, col: MUT, align: 'center', a: a1 });
+    text('≈ ×50 werk per week', 450, cy + 112, { size: 12, col: CYAN, align: 'center', a: span(p, .18, .24) });
+  }
+  // smarter: a lab of 100 people, 5 stars; then everyone is a star
+  const a2 = span(p, .3, .35);
+  if (a2 > 0) {
+    const all = span(p, .44, .54);
+    for (let k = 0; k < 100; k++) {
+      const x = 660 - 66 + (k % 10) * 14.6, y = cy - 66 + Math.floor(k / 10) * 14.6, top = [12, 37, 54, 71, 88].includes(k);
+      const gold = top || hash(k * 1.9) < all * 1.05;
+      disc(x, y, gold ? 3.6 : 2.6, gold ? ACC : 'rgba(244,239,228,.3)', a2);
+      if (top) glow(x, y, 12, .5 * a2, GD);
+    }
+    text('top 50 = 80% van de vooruitgang', 660, cy + 90, { size: 11, col: MUT, align: 'center', a: a2 });
+    text('elke AI-kopie = topniveau', 660, cy + 112, { size: 12, col: ACC, align: 'center', a: all });
+  }
+  // more: one researcher multiplies
+  const a3 = span(p, .56, .61);
+  if (a3 > 0) {
+    const n = Math.min(64, Math.floor(Math.pow(2, span(p, .6, .85) * 6)));
+    const cols = n <= 1 ? 1 : Math.ceil(Math.sqrt(n)), sc = n <= 1 ? 1 : 2.2 / cols, cell = 130 / cols;
+    for (let k = 0; k < n; k++) {
+      const x = 865 - 65 + cell * (k % cols + .5), y = cy - 65 + cell * (Math.floor(k / cols) + 1) - 4;
+      figure(x, y, Math.min(1, sc * .9), { col: CYAN, a: a3, arms: .5 + .5 * Math.sin(lt * 3 + k) });
+    }
+    text(nl(n === 64 ? 100000 : n) + (n === 64 ? '+' : '') + ' kopieën', 865, cy + 90, { size: 11, col: MUT, align: 'center', a: a3 });
+    text('parallel werken', 865, cy + 112, { size: 12, col: CYAN, align: 'center', a: span(p, .8, .86) });
+  }
+}
+
+function scene7(p, lt) { // Amdahl's law
+  bg(); stars(.2);
+  const x0 = 380, Wd = 450;
+  text('EEN ONDERZOEKSPROJECT · AI DOET ZIJN DEEL 50× ZO SNEL', x0, 100, { size: 11, col: DIM });
+  [[.5, 150, .04], [.9, 245, .34], [.99, 340, .62]].forEach(([f, y, s]) => {
+    const a = span(p, s, s + .05); if (a <= 0) return;
+    const d = ease(span(p, s + .08, s + .24)), sp = lerp(1, 50, d);
+    const hw = (1 - f) * Wd, aw = f * Wd / sp;
+    text(Math.round(f * 100) + '% geautomatiseerd', x0, y - 12, { size: 11, col: MUT, a });
+    box(x0, y, aw, 28, 'rgba(120,210,255,.55)', CYAN, a);
+    box(x0 + aw, y, hw, 28, 'rgba(224,168,69,.55)', ACC, a);
+    path([[x0 + Wd, y - 4], [x0 + Wd, y + 32]], 'rgba(244,239,228,.3)', 1, a, [3, 4]);
+    if (d < .3) text('AI', x0 + 8, y + 19, { size: 10, a: a * (1 - d * 3) });
+    if (hw > 30) text('mens', x0 + aw + 8, y + 19, { size: 10, a });
+    const speed = 1 / ((1 - f) + f / sp);
+    text('×' + dec(speed), x0 + Wd + 20, y + 21, { f: 'serif', w: 400, size: 24, col: speed > 20 ? ACC : INK, a: a * span(d, .05, .2) });
+  });
+}
+
+function scene8(p, lt) { // ideas get harder to find vs. better AI researchers
+  bg(); stars(.25);
+  const X0 = 360, X1 = 900, Y0 = 400, Y1 = 70;
+  axes(X0, Y0, X1 + 10, Y1 - 10);
+  text('TIJD →', X1 + 10, Y0 + 20, { size: 10, col: DIM, align: 'right' });
+  const g = t => .12 + .55 * (Math.exp(1.8 * t) - 1) / (Math.exp(1.8) - 1), r = t => .04 + .96 * (Math.exp(3.6 * t) - 1) / (Math.exp(3.6) - 1);
+  const P = (f, t) => [lerp(X0, X1, t), lerp(Y0, Y1, f(t))];
+  const d1 = ease(span(p, .04, .36)), d2 = ease(span(p, .4, .68));
+  const G = [], R = [];
+  for (let k = 0; k <= 80; k++) { G.push(P(g, d1 * k / 80)); R.push(P(r, d2 * k / 80)); }
+  path(G, ACC, 3); if (d2 > 0) path(R, CYAN, 3);
+  tag(X1, P(g, 1)[1] - 16, 'moeite per nieuw idee', span(p, .3, .36), ACC, true);
+  tag(X0 + 20, Y1 + 10, 'labs: elk jaar ×4 rekenkracht, ×2 mensen, voor hetzelfde tempo', span(p, .2, .26), ACC);
+  if (d2 > 0) tag(X1 - 40, P(r, .97)[1], 'denkkracht van AI-onderzoekers', span(p, .62, .68), CYAN, true);
+  // a little researcher pushing a boulder up the gold curve
+  const tf = d1 * .55, [bx, by] = P(g, tf), [fx, fy] = P(g, Math.max(0, tf - .035));
+  disc(bx + 6, by - 12, 12, '#6b5d48'); figure(fx - 4, fy + 2, .55, { col: INK, push: true, walk: lt * 4, lean: -.25 });
+  // crossing
+  let tc = 0; for (let t = 0; t <= 1; t += .002) if (r(t) >= g(t)) { tc = t; break; }
+  const ca = span(p, .72, .78);
+  if (ca > 0 && tc) {
+    const [x, y] = P(g, tc);
+    glow(x, y, 50, .6 * ca, '255,255,255'); disc(x, y, 5, INK, ca);
+    tag(x - 14, y - 22, 'wie wint?', ca, ACC, true);
+  }
+}
+
+function scene9(p, lt) { // singularity or spark
+  bg(); stars(.3);
+  const X0 = 360, X1 = 900, Y0 = 400, Y1 = 70, CEIL = 90;
+  axes(X0, Y0, X1 + 10, Y1 - 10);
+  text('CAPACITEIT VAN AI', X0 + 8, Y1 - 12, { size: 10, col: DIM });
+  const sx = 480, sy = 340;
+  path([[X0, 380], [sx, sy]], INK, 3, 1);
+  disc(sx, sy, 4, INK); text('NU', sx, Y0 + 18, { size: 10, col: ACC, align: 'center' });
+  path([[sx, Y0], [sx, sy + 8]], 'rgba(244,239,228,.2)', 1, 1, [3, 4]);
+  // the ceiling of today's chips
+  const ca = span(p, .26, .32);
+  path([[sx, CEIL], [X1, CEIL]], 'rgba(244,239,228,.5)', 1, ca, [6, 6]);
+  text('GRENS VAN DE HUIDIGE CHIPS', X1, CEIL - 8, { size: 10, col: MUT, align: 'right', a: ca });
+  // A: software-only singularity
+  const dA = ease(span(p, .1, .3)), A = [];
+  for (let k = 0; k <= 60; k++) { const t = dA * k / 60, x = lerp(sx, 760, t), y = Math.max(CEIL, sy - (sy - CEIL) * Math.pow(t / .32, 2.2)); A.push([x, y]); }
+  path(A, CYAN, 3);
+  tag(560, 150, '50% · software-only singulariteit', span(p, .3, .36), CYAN);
+  text('binnen maanden', 566, 172, { size: 10, col: CYAN, a: span(p, .3, .36) });
+  // B: the spark
+  const dB = ease(span(p, .4, .7)), B = [];
+  const fB = t => { const rise = sy - 150 * (1 - Math.exp(-6 * t)); let st = 0; for (const [tt, h] of [[.55, 30], [.8, 30]]) st += h * clamp((t - tt) / .05); return rise - st; };
+  for (let k = 0; k <= 80; k++) { const t = dB * k / 80; B.push([lerp(sx, X1, t), fB(t)]); }
+  path(B, ACC, 3);
+  tag(X1, 300, '50% · vonk: 3–6 jaar in 1 jaar', span(p, .55, .6), ACC, true);
+  const ch = span(p, .7, .76);
+  text('nieuwe chips →', lerp(sx, X1, .55) - 4, fB(.5) + 22, { size: 10, col: MUT, a: ch });
+}
+
+function scene10(p, lt) { // GPT-3.5 to "GPT-6 Astra" in 12 months
+  bg(); stars(.35);
+  const a1 = span(p, .02, .08);
+  orb(430, 200, 20, a1, CY, 20, lt);
+  text('GPT-3.5', 430, 252, { f: 'serif', w: 400, size: 22, align: 'center', a: a1 });
+  text('een limerick', 430, 272, { f: 'sans', size: 12, col: MUT, align: 'center', a: a1 });
+  text('simpele Python', 430, 288, { f: 'sans', size: 12, col: MUT, align: 'center', a: a1 });
+  const ar = ease(span(p, .14, .3));
+  if (ar > 0) {
+    path([[470, 200], [lerp(470, 600, ar), 200]], INK, 2);
+    if (ar > .95) { ctx.fillStyle = INK; ctx.beginPath(); ctx.moveTo(608, 200); ctx.lineTo(596, 194); ctx.lineTo(596, 206); ctx.fill(); }
+    text('12 MAANDEN', 535, 190, { size: 10, col: ACC, align: 'center', a: ar });
+  }
+  const a2 = ease(span(p, .28, .44));
+  orb(740, 190, 30 + 70 * a2, a2, '255,214,140', 260, lt);
+  text('GPT-6 Astra', 740, 300 + 20 * a2, { f: 'serif', w: 400, size: 26, align: 'center', a: a2 });
+  text('hele videogames · Fields-waardige wiskunde', 740, 322 + 20 * a2, { f: 'sans', size: 12, col: MUT, align: 'center', a: a2 });
+  [['en nóg zo’n sprong:', .6, null], ['chips ontwerpen: beter dan Nvidia', .66, CYAN], ['handelen: meer verdienen dan Jane Street', .73, CYAN], ['lab op afstand: supergeleider bij kamertemperatuur', .8, CYAN]]
+    .forEach(([s, t, c], k) => c ? tag(920, 392 + (k - 1) * 26, s, span(p, t, t + .05), c, true) : text(s, 920, 372 - 4, { size: 11, col: ACC, align: 'right', a: span(p, t, t + .05) }));
+}
+
+const WORLDS = [[800, 100, 'gesimuleerde economie'], [860, 180, 'relativiteit uit data vóór 1905'], [860, 262, 'Cubacrisis uit kranten t/m 1962'], [800, 342, 'een CEO schaduwen']];
+function scene11(p, lt) { // meta-learning: copies go out, learn, and merge back
+  bg(); stars(.3);
+  const ox = 470, oy = 220, grow = span(p, .62, .8);
+  orb(ox, oy, 26 + 22 * grow, span(p, 0, .05), CY, 80 + 120 * grow, lt);
+  text('AI', ox, oy + 7, { f: 'serif', w: 400, size: 20, col: INK, align: 'center', a: span(p, 0, .05) });
+  WORLDS.forEach(([x, y, s], k) => tag(x, y + 5, s, span(p, .14 + k * .06, .19 + k * .06), CYAN, true));
+  for (let k = 0; k < 48; k++) {
+    const w = WORLDS[k % 4], wx = w[0] - 200 - 10 * hash(k), wy = w[1] + (hash(k * 2.2) - .5) * 20;
+    const out = easeOut(span(p, .1 + hash(k * 4.4) * .12, .32 + hash(k * 4.4) * .12)), back = ease(span(p, .55 + hash(k * 5.5) * .08, .7 + hash(k * 5.5) * .08));
+    if (out <= 0 || back >= 1) continue;
+    const t = out * (1 - back), x = lerp(ox, wx + Math.sin(lt * 2 + k) * 10 * (1 - back), t), y = lerp(oy, wy + Math.cos(lt * 2.3 + k) * 6 * (1 - back), t);
+    glow(x, y, 8, .7, back > 0 ? GD : CY); disc(x, y, 2, back > 0 ? ACC : CYAN);
+  }
+  text('kopieën leren tegelijk …', ox, oy + 80, { size: 11, col: MUT, align: 'center', a: span(p, .2, .26) * (1 - span(p, .55, .6)) });
+  text('… en voegen samen wat ze leerden', ox, oy + 80, { size: 11, col: ACC, align: 'center', a: span(p, .6, .66) });
+}
+
+const ROCKS = [[.15, 'continu leren?', '→ zelf meetbaar'], [.35, 'onderzoekssmaak?', '→ won op benchmark'], [.55, 'te weinig data?', '→ AI maakt zelf data'], [.75, 'te weinig rekenkracht?', '→ transformer: ± $50']];
+function scene12(p, lt) { // objections: rocks on the slope
+  mountain(lt, .8);
+  const front = ease(span(p, .1, .92));
+  ROCKS.forEach(([s, q, ans], k) => {
+    const [x, y] = SLOPE(s), buried = span(front, s - .02, s + .06);
+    ctx.globalAlpha = 1 - buried * .7; ctx.fillStyle = '#5d6478';
+    ctx.beginPath(); ctx.moveTo(x - 18, y + 2); ctx.lineTo(x - 10, y - 18); ctx.lineTo(x + 6, y - 22); ctx.lineTo(x + 18, y + 2); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1;
+    const a = span(p, .04 + k * .03, .08 + k * .03);
+    tag(x + 26, y + 24, buried > .5 ? ans : q, a, buried > .5 ? CYAN : RED);
+  });
+  avalanche(front, lt);
+}
+
+function scene13(p, lt) { // when: Patel's timeline, and "you are here"
+  bg(); stars(.35);
+  const X0 = 360, X1 = 900, Y0 = 380, X = y => lerp(X0, X1, (y - 2026) / 8.5);
+  path([[X0, Y0], [X1 + 10, Y0]], 'rgba(244,239,228,.45)', 1.2);
+  for (let y = 2026; y <= 2034; y++) { path([[X(y), Y0], [X(y), Y0 + 5]], 'rgba(244,239,228,.45)', 1); text(String(y), X(y), Y0 + 20, { size: 10, col: DIM, align: 'center' }); }
+  text('KANS OP AUTOMATISCHE TOPONDERZOEKERS', X0, 80, { size: 10, col: DIM });
+  const f = y => y < 2026.9 ? 0 : (Math.exp(-Math.pow(y - 2028, 2) / (2 * .8 * .8)) * (y < 2028 ? 1 : .75) + (y > 2028 ? .25 * Math.exp(-(y - 2028) / 5) : 0));
+  const d = ease(span(p, .08, .5)), y1 = lerp(2026.9, 2034.4, d), pts = [], tail = [];
+  for (let y = 2026.9; y <= y1; y += .03) { const q = [X(y), Y0 - 230 * f(y)]; pts.push(q); if (y >= 2032) tail.push(q); }
+  if (pts.length > 1) {
+    ctx.globalAlpha = .2; ctx.fillStyle = `rgb(${CY})`; ctx.beginPath(); ctx.moveTo(pts[0][0], Y0); pts.forEach(q => ctx.lineTo(q[0], q[1])); ctx.lineTo(pts[pts.length - 1][0], Y0); ctx.fill();
+    if (tail.length > 1) { ctx.globalAlpha = .45; ctx.fillStyle = `rgb(${GD})`; ctx.beginPath(); ctx.moveTo(tail[0][0], Y0); tail.forEach(q => ctx.lineTo(q[0], q[1])); ctx.lineTo(tail[tail.length - 1][0], Y0); ctx.fill(); }
+    ctx.globalAlpha = 1; path(pts, CYAN, 2.5);
+  }
+  const mk = (yr, s, t, col, dy, right) => { const a = span(p, t, t + .05); path([[X(yr), Y0], [X(yr), Y0 - 230 * f(yr) - dy + 8]], 'rgba(244,239,228,.35)', 1, a, [3, 4]); tag(X(yr) + (right ? -6 : 6), Y0 - 230 * f(yr) - dy, s, a, col, right); };
+  mk(2027.2, '2027 · vroeg scenario', .2, CYAN, 40, true);
+  mk(2028, '2028 · Patels mediaan', .36, ACC, 30);
+  const sa = span(p, .55, .6);
+  path([[X(2030), Y0], [X(2030), 120]], `rgba(${GD},.8)`, 1.5, sa, [5, 5]);
+  tag(X(2030) + 6, 130, '± 2030 · superintelligentie', sa, ACC);
+  glow(X(2030), 120, 40, .5 * sa, GD);
+  tag(X(2032) + 6, Y0 - 50, '25% kans: pas na 2032', span(p, .72, .77), ACC);
+  // you are here
+  const ya = span(p, .85, .9), hx = X(2026.87);
+  figure(hx, Y0, .7, { col: INK, a: ya, arms: .3 + .2 * Math.sin(lt * 2) });
+  disc(hx, Y0, 4, ACC, ya);
+  tag(hx - 6, Y0 - 62, 'jij bent hier', ya, ACC, true);
+}
+const SCENE_FN = [scene0, scene1, scene2, scene3, sceneAnth, scene4, scene5, scene6, scene7, scene8, scene9, scene10, sceneEvo, scene11, scene12, scene13];
+
+/* ---------- frame ---------- */
+const view = { s: 1, ox: 0, oy: 0 };
+const $ = id => document.getElementById(id);
+const ui = {
+  clock: $('clock'), sceneNo: $('scene-no'), lower: $('lower'), idx: $('lower-idx'),
+  title: $('lower-title'), txt: $('lower-txt'), fact: $('lower-fact'), timeline: $('timeline'), time: $('time'),
+};
+const pad = n => String(n).padStart(2, '0');
+const fmt = x => Math.floor(x / 60) + ':' + pad(Math.floor(x % 60));
+const segs = SCENES.map((s, i) => {
+  const el = document.createElement('button');
+  el.className = 'seg'; el.type = 'button';
+  el.setAttribute('aria-label', s.t + ': ' + s.title);
+  el.innerHTML = '<i></i><span>' + s.t + ' · ' + s.title + '</span>';
+  el.addEventListener('click', e => {
+    const r = el.getBoundingClientRect();
+    const f = e.detail === 0 ? 0 : clamp((e.clientX - r.left) / r.width);
+    T = Math.min(TOTAL - .01, i * DUR + f * DUR + .001);
+  });
+  ui.timeline.appendChild(el);
+  return el;
+});
+let current = -1;
+function enter(i) {
+  current = i;
+  const s = SCENES[i];
+  ui.lower.classList.remove('show');
+  void ui.lower.offsetWidth;
+  ui.idx.textContent = pad(i + 1) + ' / ' + pad(SCENES.length) + ' · ' + s.meta.toUpperCase();
+  ui.title.textContent = s.title;
+  ui.txt.textContent = s.txt;
+  ui.fact.innerHTML = s.fact;
+  ui.sceneNo.textContent = 'scène ' + (i + 1) + ' van ' + SCENES.length;
+  segs.forEach((el, j) => el.classList.toggle('cur', j === i));
+}
+function draw() {
+  const i = Math.min(SCENES.length - 1, Math.floor(T / DUR)), lt = T - i * DUR, p = lt / DUR;
+  if (i !== current) enter(i);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.setTransform(view.s, 0, 0, view.s, view.ox, view.oy);
+  SCENE_FN[i](p, lt);
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; ctx.textAlign = 'left';
+  const v = ctx.createRadialGradient(W / 2, H / 2, H * .45, W / 2, H / 2, H * .95);
+  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.45)');
+  ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+  const fade = Math.max(i > 0 ? 1 - span(p, 0, .04) : 0, span(p, .97, 1));
+  if (fade > 0) { ctx.fillStyle = `rgba(0,0,0,${fade})`; ctx.fillRect(0, 0, W, H); }
+  const marks = SCENES[i].marks;
+  let lbl = marks[0][1]; for (const [m, l] of marks) if (p >= m) lbl = l;
+  if (ui.clock.textContent !== lbl) ui.clock.textContent = lbl;
+  ui.lower.classList.toggle('show', lt > .8 && lt < DUR - .6);
+  segs.forEach((el, j) => { el.firstChild.style.width = ((j < i ? 1 : j > i ? 0 : p) * 100).toFixed(2) + '%'; });
+  ui.time.textContent = fmt(T) + ' / ' + fmt(TOTAL);
+}
+
+/* ---------- controls ---------- */
+const playBtn = $('play');
+function setPlaying(v) {
+  playing = v; last = performance.now();
+  playBtn.classList.toggle('paused', !v);
+  playBtn.setAttribute('aria-label', v ? 'Pauzeren' : 'Afspelen');
+}
+function jump(d) {
+  const i = Math.min(SCENES.length - 1, Math.floor(T / DUR)), t = T - i * DUR;
+  let j = i + d;
+  if (d < 0 && t > 1.5) j = i;
+  T = ((j + SCENES.length) % SCENES.length) * DUR + .001;
+}
+playBtn.addEventListener('click', () => setPlaying(!playing));
+$('prev').addEventListener('click', () => jump(-1));
+$('next').addEventListener('click', () => jump(1));
+cv.addEventListener('click', () => setPlaying(!playing));
+window.addEventListener('keydown', e => {
+  if (e.code === 'Space') { e.preventDefault(); setPlaying(!playing); }
+  else if (e.code === 'ArrowRight') jump(1);
+  else if (e.code === 'ArrowLeft') jump(-1);
+  else if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('clean');
+  wake();
+});
+let idleTimer = 0;
+function wake() {
+  document.body.classList.remove('idle');
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => { if (playing) document.body.classList.add('idle'); }, 3000);
+}
+window.addEventListener('pointermove', wake);
+window.addEventListener('pointerdown', wake);
+wake();
+window.asi = { get T() { return T; }, get playing() { return playing; }, DUR, TOTAL, scenes: SCENES.length };
+// ?t=40 starts at second 40, ?paused pauses right away
+const q = new URLSearchParams(location.search);
+if (q.has('t')) T = clamp(parseFloat(q.get('t')) || 0, 0, TOTAL - .01);
+if (q.has('paused')) setPlaying(false);
+if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) setPlaying(false);
+
+function resize() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  cv.width = Math.round(window.innerWidth * dpr); cv.height = Math.round(window.innerHeight * dpr);
+  view.s = Math.min(Math.max(cv.width / W, cv.height / H), cv.width / 620);
+  view.ox = (cv.width - W * view.s) / 2; view.oy = (cv.height - H * view.s) / 2;
+  draw();
+}
+window.addEventListener('resize', resize);
+
+function loop(now) {
+  const dt = clamp((now - last) / 1000, 0, .1); last = now;
+  if (playing) T = (T + dt) % TOTAL;
+  draw();
+  requestAnimationFrame(loop);
+}
+resize();
+requestAnimationFrame(loop);
+})();
+</script>
+<script>
+/* Muziek: een zelf gegenereerde synthesizer-score (Vangelis / Tangerine Dream), live met de Web Audio API.
+   Eigen muziek: kies een bestand met de muzieknoot-knop. */
+(() => {
+const H = window.asi;
+if (!H) return;
+const DUR = H.DUR;
+const $ = id => document.getElementById(id);
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const hash = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+const freq = m => 440 * Math.pow(2, (m - 69) / 12);
+
+const CH = {
+  Am: [33, 45, 52, 57, 60, 64], Asus2: [33, 45, 52, 57, 59, 64],
+  F: [29, 41, 48, 53, 57, 60], Fmaj7: [29, 41, 48, 52, 57, 60],
+  C: [36, 48, 55, 60, 64, 67], G: [31, 43, 50, 55, 59, 62],
+  Em: [28, 40, 47, 52, 55, 59], E: [28, 40, 47, 52, 56, 59], Esus: [28, 40, 47, 52, 57, 59],
+  Dm: [26, 38, 45, 50, 53, 57],
+};
+const BEAT = .6;
+const THEME = [[69, 2], [72, 1], [76, 3], [74, 1], [72, 1], [71, 2], [72, 2], [69, 4]];
+const up = (notes, d) => notes.map(([m, b]) => [m + d, b]);
+const THEME_MAJ = [[72, 2], [76, 1], [79, 3], [77, 1], [76, 1], [74, 2], [76, 2], [72, 4]];
+const RISE = [57, 60, 62, 64, 67, 69, 72, 74, 76, 79, 81, 84, 86, 88].map(m => [m, 1]);
+const SCORE = [
+  { ch: ['Am', 'Fmaj7', 'Dm', 'E'], i: [.2, .9], bells: .5, seq: [.8, .38, .86, 2, 8], kick: [.5, .86, 1, .9], boom: [.86] }, // lawine
+  { ch: ['Am', 'F', 'C', 'G'], i: [.35, .75], seq: [.7, .04, .9, 1, 4], swell: [.78] },                                   // wiskunde
+  { ch: ['Em', 'C'], i: [.25, .35], blips: [.8, 0, 1], bells: .2 },                                                        // goed of fout
+  { ch: ['Am', 'F', 'C', 'G'], i: [.35, .5], seq: [.45, 0, 1, 2, 2], lead: { from: .08, notes: THEME, vol: .5 } },          // meetbaar
+  { ch: ['Am', 'F', 'C', 'G'], i: [.35, .65], seq: [.5, .04, .8, 2, 4], swell: [.8] },                                     // wie doet het werk
+  { ch: ['C', 'G', 'Am', 'F'], i: [.4, .6], seq: [.55, 0, 1, 4, 4], kick: [.32, 1, 2, .6] },                               // AI helpt AI
+  { ch: ['Fmaj7', 'Am', 'F', 'Esus'], i: [.3, .65], lead: { from: .04, notes: RISE, vol: .5 }, bells: .2, swell: [.7] },   // transformer
+  { ch: ['Dm', 'Am', 'F', 'C'], i: [.45, .65], seq: [.65, 0, 1, 4, 6], blips: [.6, .56, 1], kick: [.3, 1, 1, .7] },        // sneller slimmer meer
+  { ch: ['Am', 'G', 'F', 'E'], i: [.4, .6], seq: [.6, 0, 1, 2, 4] },                                                       // amdahl
+  { ch: ['Dm', 'Am', 'E', 'Am'], i: [.3, .55], kick: [.1, .96, 2, .5], bells: .25, boom: [.72] },                          // wie wint
+  { ch: ['Am', 'F', 'C', 'G'], i: [.5, .9], seq: [.9, .08, .96, 2, 8], kick: [.1, .3, 1, 1], swell: [.3] },                // singulariteit of vonk
+  { ch: ['Asus2', 'Fmaj7', 'Am'], i: [.3, .7], bells: .6, swell: [.44] },                                                  // astra
+  { ch: ['Fmaj7', 'Am', 'C', 'G'], i: [.3, .6], bells: .4, swell: [.64] },                                                // grove scheidsrechter
+  { ch: ['C', 'G', 'Am', 'Em'], i: [.4, .5], blips: [.7, .1, .55], lead: { from: .3, notes: THEME_MAJ, vol: .5 } },        // meta-leren
+  { ch: ['Am', 'F', 'C', 'E'], i: [.45, .8], seq: [.8, .1, .96, 4, 6], kick: [.1, .96, 1, .8] },                            // bezwaren
+  { ch: ['F', 'C', 'G', 'Am'], i: [.6, 1], seq: [.6, .1, .95, 4, 4], kick: [.3, .95, 1, .8], lead: { from: .08, notes: up(THEME, 12), vol: .8 } }, // jij bent hier
+];
+const SEQ = [0, 2, 1, 2, 3, 2, 1, 0];
+
+const EV = [];
+SCORE.forEach((s, i) => {
+  const base = i * DUR, from = s.from || 0, n = s.ch.length, slot = (1 - from) * DUR / n;
+  const chordAt = t => CH[s.ch[clamp(Math.floor((t - base - from * DUR) / slot), 0, n - 1)]];
+  const beats = (a, z, step, fn) => { for (let k = 0, t = base + Math.ceil(a * DUR / step - 1e-6) * step; t < base + z * DUR - .01; k++, t += step) fn(t, k); };
+  s.ch.forEach((c, k) => EV.push({
+    t: base + from * DUR + k * slot, type: 'pad', ch: CH[c], dur: slot,
+    inten: lerp(s.i[0], s.i[1], n > 1 ? k / (n - 1) : 0), atk: from ? .3 : 1.6,
+  }));
+  if (s.seq) {
+    const [lvl, a, z, r0, r1] = s.seq, t0 = base + a * DUR, t1 = base + z * DUR;
+    for (let k = 0, t = t0; t < t1 - .01; k++) {
+      const c = chordAt(t), q = (t - t0) / (t1 - t0);
+      const notes = [c[0] + 12, c[0] + 24, c[2], c[4]];
+      EV.push({ t, type: 'seq', m: notes[SEQ[k % 8]], vol: lvl * clamp((t - t0) / 2.5, .35, 1), bright: q });
+      t += BEAT / lerp(r0, r1, q * q);
+    }
+  }
+  if (s.kick) { const [a, z, every, vol] = s.kick; beats(a, z, BEAT * every, t => EV.push({ t, type: 'kick', vol })); }
+  if (s.bells) beats(.03, .92, BEAT / 2, (t, k) => {
+    if (hash(i * 97 + k) > s.bells * .5) return;
+    const c = chordAt(t);
+    EV.push({ t, type: 'bell', m: c[2 + Math.floor(hash(i * 13 + k) * 4)] + (hash(k * 5 + i) > .5 ? 24 : 12), vol: .6 + .4 * hash(k + i) });
+  });
+  if (s.blips) { const [d, a, z] = s.blips; beats(a, z, BEAT / 4, (t, k) => {
+    if (hash(i * 31 + k * 1.7) > d * .3) return;
+    const c = chordAt(t);
+    EV.push({ t, type: 'blip', m: c[2 + Math.floor(hash(k * 3 + i) * 4)] + (hash(k + i * 7) > .5 ? 36 : 24), vol: .5 + .5 * hash(k * 11) });
+  }); }
+  if (s.lead) {
+    let t = base + s.lead.from * DUR;
+    for (const [m, b] of s.lead.notes) { EV.push({ t, type: 'lead', m, dur: b * BEAT, vol: s.lead.vol }); t += b * BEAT; }
+  }
+  for (const p of s.swell || []) {
+    const t = base + p * DUR, d = Math.min(2.2, t - base);
+    EV.push({ t: t - d, type: 'swell', ch: chordAt(t), dur: d });
+    EV.push({ t, type: 'boom' });
+  }
+  for (const p of s.boom || []) {
+    const t = base + p * DUR, d = Math.min(1.8, t - base);
+    if (d > .3) EV.push({ t: t - d, type: 'riser', dur: d });
+    EV.push({ t, type: 'boom' });
+  }
+});
+EV.sort((a, b) => a.t - b.t);
+
+let ac = null, master, comp, revIn, bus = null, dsend = null, noise;
+let muted = false, mode = 'synth', ownUrl = null;
+
+function initAudio() {
+  ac = new (window.AudioContext || window.webkitAudioContext)();
+  comp = ac.createDynamicsCompressor();
+  comp.threshold.value = -16; comp.ratio.value = 4; comp.attack.value = .01; comp.release.value = .3;
+  master = ac.createGain(); master.gain.value = muted ? 0 : .9;
+  master.connect(comp); comp.connect(ac.destination);
+  const len = ac.sampleRate * 4, ir = ac.createBuffer(2, len, ac.sampleRate);
+  for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+  const conv = ac.createConvolver(); conv.buffer = ir;
+  revIn = ac.createGain(); revIn.gain.value = .5;
+  revIn.connect(conv); conv.connect(master);
+  noise = ac.createBuffer(1, ac.sampleRate * 3, ac.sampleRate);
+  const nd = noise.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+}
+function newBus() {
+  if (bus) { const old = bus; old.gain.setTargetAtTime(0, ac.currentTime, .06); setTimeout(() => old.disconnect(), 800); }
+  bus = ac.createGain(); bus.connect(master); bus.connect(revIn);
+  dsend = ac.createGain();
+  const dl = ac.createDelay(2), fb = ac.createGain(), lp = ac.createBiquadFilter();
+  dl.delayTime.value = BEAT * .75; fb.gain.value = .38; lp.type = 'lowpass'; lp.frequency.value = 2600;
+  dsend.connect(dl); dl.connect(lp); lp.connect(fb); fb.connect(dl); lp.connect(bus);
+}
+function osc(type, f, t, end, dest, gain = 1, detune = 0) {
+  const o = ac.createOscillator(); o.type = type; o.frequency.value = f; o.detune.value = detune;
+  let node = o;
+  if (gain !== 1) { const g = ac.createGain(); g.gain.value = gain; o.connect(g); node = g; }
+  node.connect(dest); o.start(t); o.stop(end);
+  return o;
+}
+function env(t, peak, atk, decay) {
+  const g = ac.createGain(); g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(peak, t + atk); g.gain.setTargetAtTime(0, t + atk, decay);
+  return g;
+}
+function lowpass(f, q = 1) { const b = ac.createBiquadFilter(); b.type = 'lowpass'; b.frequency.value = f; b.Q.value = q; return b; }
+
+function pad(e, t, dur, atk) {
+  const end = t + dur + 4, inten = e.inten;
+  const lp = lowpass(250, 1.5);
+  lp.frequency.setValueAtTime(250, t); lp.frequency.linearRampToValueAtTime(700 + 2000 * inten, t + atk * 1.5);
+  lp.frequency.linearRampToValueAtTime(500 + 1400 * inten, t + dur);
+  const lfo = ac.createOscillator(), lg = ac.createGain();
+  lfo.frequency.value = .17; lg.gain.value = 150 + 250 * inten; lfo.connect(lg); lg.connect(lp.frequency); lfo.start(t); lfo.stop(end);
+  const g = ac.createGain(); g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(1, t + atk); g.gain.setValueAtTime(1, t + dur); g.gain.setTargetAtTime(0, t + dur, .8);
+  lp.connect(g); g.connect(bus);
+  const v = .014 * (.5 + inten);
+  e.ch.slice(1).forEach((m, k) => {
+    const f = freq(m);
+    osc('sawtooth', f, t, end, lp, v, -8 + k);
+    osc('sawtooth', f, t, end, lp, v, 8 - k);
+  });
+  const fb = freq(e.ch[0]);
+  osc('sine', fb, t, end, g, v * 5);
+  osc('sawtooth', fb * 2, t, end, lp, v * .9);
+}
+function seq(e, t) {
+  const lp = lowpass(400, 9);
+  lp.frequency.setValueAtTime(500 + 2200 * (.4 + .6 * e.bright) * e.vol, t); lp.frequency.exponentialRampToValueAtTime(160, t + .16);
+  const g = env(t, .1 * e.vol, .004, .07);
+  lp.connect(g); g.connect(bus);
+  const f = freq(e.m);
+  osc('sawtooth', f, t, t + .45, lp, 1, -5);
+  osc('square', f / 2, t, t + .45, lp, .5);
+}
+function bell(e, t) {
+  const f = freq(e.m);
+  const g = env(t, .05 * e.vol, .005, 1); g.connect(bus); g.connect(dsend);
+  osc('sine', f, t, t + 5, g);
+  const g2 = env(t, .016 * e.vol, .003, .25); g2.connect(bus);
+  osc('sine', f * 3.5, t, t + 2, g2);
+}
+function blip(e, t) {
+  const lp = lowpass(4500);
+  const g = env(t, .028 * e.vol, .002, .03);
+  lp.connect(g); g.connect(bus); g.connect(dsend);
+  osc('square', freq(e.m), t, t + .2, lp);
+}
+function lead(e, t) {
+  const end = t + e.dur + 1.5;
+  const lp = lowpass(1400 + 1400 * e.vol, 2);
+  const g = ac.createGain(); g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(.06 * e.vol, t + .07); g.gain.setValueAtTime(.06 * e.vol, t + e.dur - .05); g.gain.setTargetAtTime(0, t + e.dur - .05, .18);
+  lp.connect(g); g.connect(bus); g.connect(dsend);
+  const vib = ac.createOscillator(), vg = ac.createGain();
+  vib.frequency.value = 5.2; vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(9, t + Math.min(.6, e.dur)); vib.connect(vg); vib.start(t); vib.stop(end);
+  const f = freq(e.m);
+  for (const [type, d, gn] of [['sawtooth', -6, .7], ['sawtooth', 6, .7], ['triangle', 0, 1]]) {
+    const o = osc(type, f, t, end, lp, gn, d); vg.connect(o.detune);
+  }
+}
+function kick(e, t) {
+  const o = ac.createOscillator(); o.type = 'sine';
+  o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(42, t + .14);
+  const g = env(t, .32 * e.vol, .003, .14); o.connect(g); g.connect(master); o.start(t); o.stop(t + 1);
+}
+function swell(e, t) {
+  const end = t + e.dur + 2;
+  const lp = lowpass(250, 3);
+  lp.frequency.setValueAtTime(250, t); lp.frequency.exponentialRampToValueAtTime(3200, t + e.dur);
+  lp.frequency.setTargetAtTime(600, t + e.dur, .5);
+  const g = ac.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.03, t + e.dur); g.gain.setTargetAtTime(0, t + e.dur, .6);
+  lp.connect(g); g.connect(bus);
+  for (const m of [e.ch[0] + 12, ...e.ch.slice(2)]) for (const d of [-10, 0, 10]) osc('sawtooth', freq(m), t, end, lp, 1, d);
+}
+function boom(t) {
+  const o = ac.createOscillator(); o.type = 'sine';
+  o.frequency.setValueAtTime(75, t); o.frequency.exponentialRampToValueAtTime(26, t + 2.2);
+  const g = env(t, .45, .01, 1.1); o.connect(g); g.connect(bus); o.start(t); o.stop(t + 5);
+  const s = ac.createBufferSource(); s.buffer = noise;
+  const nl = lowpass(900);
+  const ng = env(t, .14, .005, .7); s.connect(nl); nl.connect(ng); ng.connect(bus); s.start(t, 0, 2.9);
+}
+function riser(e, t) {
+  const s = ac.createBufferSource(); s.buffer = noise;
+  const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.2;
+  bp.frequency.setValueAtTime(250, t); bp.frequency.exponentialRampToValueAtTime(5000, t + e.dur);
+  const g = ac.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.2, t + e.dur); g.gain.linearRampToValueAtTime(0, t + e.dur + .06);
+  s.connect(bp); bp.connect(g); g.connect(bus); s.start(t, 0, e.dur + .1);
+}
+function play(e, t) {
+  switch (e.type) {
+    case 'pad': pad(e, t, e.dur, e.atk); break;
+    case 'seq': seq(e, t); break;
+    case 'bell': bell(e, t); break;
+    case 'blip': blip(e, t); break;
+    case 'lead': lead(e, t); break;
+    case 'kick': kick(e, t); break;
+    case 'swell': swell(e, t); break;
+    case 'boom': boom(t); break;
+    case 'riser': riser(e, t); break;
+  }
+}
+
+const LOOK = .3;
+let anchor = 0, idx = 0;
+function reset(T) {
+  newBus();
+  anchor = ac.currentTime - T;
+  idx = EV.findIndex(e => e.t >= T); if (idx < 0) idx = EV.length;
+  for (let k = idx - 1; k >= 0; k--) {
+    const e = EV[k];
+    if (e.type !== 'pad') continue;
+    if (e.t + e.dur > T + .3) pad(e, ac.currentTime + .02, e.t + e.dur - T, .5);
+    break;
+  }
+}
+function schedule(T) {
+  const drift = ac.currentTime - anchor - T;
+  if (Math.abs(drift) > .04) anchor = ac.currentTime - T;
+  while (idx < EV.length && EV[idx].t < T + LOOK) {
+    const e = EV[idx++], at = anchor + e.t;
+    if (at < ac.currentTime - .05 && e.type !== 'pad' && e.type !== 'boom' && e.type !== 'swell') continue;
+    play(e, Math.max(at, ac.currentTime + .005));
+  }
+}
+
+const track = $('track'), tag = $('music-tag'), muteBtn = $('mute'), ownBtn = $('own'), ownFile = $('own-file');
+let started = false, lastT = H.T, lastWall = performance.now() / 1000, wasPlaying = H.playing;
+function setMode(m) {
+  mode = m;
+  ownBtn.classList.toggle('active', m === 'file');
+  ownBtn.setAttribute('aria-label', m === 'file' ? 'Terug naar de ingebouwde score' : 'Eigen muziekbestand kiezen');
+  ownBtn.title = ownBtn.getAttribute('aria-label');
+  if (!ac) return;
+  if (m === 'file') {
+    if (bus) newBus();
+    master.gain.setTargetAtTime(0, ac.currentTime, .05);
+    track.currentTime = track.duration ? H.T % track.duration : 0;
+    track.muted = muted;
+    if (H.playing) track.play().catch(() => {});
+    tag.textContent = '♪ ' + (ownFile.files[0] ? ownFile.files[0].name.replace(/\.[^.]+$/, '') : 'eigen muziek');
+  } else {
+    track.pause();
+    master.gain.setTargetAtTime(muted ? 0 : .9, ac.currentTime, .05);
+    reset(H.T);
+    tag.textContent = '♪ synthesizerscore in de stijl van Vangelis';
+  }
+}
+let locked = false;
+function start() {
+  if (started) return;
+  started = true;
+  initAudio();
+  setMode('synth');
+  if (!H.playing) { ac.suspend(); return; }
+  ac.resume().catch(() => {});
+  setTimeout(() => { if (ac.state !== 'running') locked = true; }, 300);
+}
+function unlock(e) {
+  if (!locked) return;
+  locked = false;
+  ac.resume().then(() => { if (mode === 'file') setMode('file'); else reset(H.T); }).catch(() => {});
+  if (e.type === 'keydown' ? e.code === 'Space' : !e.target.closest('#controls')) {
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (e.type === 'pointerdown') window.addEventListener('click', ev => ev.stopImmediatePropagation(), { capture: true, once: true });
+  }
+}
+window.addEventListener('pointerdown', unlock, true);
+window.addEventListener('keydown', unlock, true);
+window.addEventListener('keydown', e => { if (e.key === 'm' || e.key === 'M') toggleMute(); });
+start();
+
+function toggleMute() {
+  muted = !muted;
+  muteBtn.classList.toggle('off', muted);
+  muteBtn.setAttribute('aria-label', muted ? 'Muziek aanzetten' : 'Muziek dempen');
+  muteBtn.title = muted ? 'Muziek aanzetten (M)' : 'Muziek dempen (M)';
+  track.muted = muted;
+  if (ac && mode === 'synth') master.gain.setTargetAtTime(muted ? 0 : .9, ac.currentTime, .08);
+}
+muteBtn.addEventListener('click', toggleMute);
+ownBtn.addEventListener('click', () => {
+  if (mode === 'file') { setMode('synth'); return; }
+  ownFile.click();
+});
+ownFile.addEventListener('change', () => {
+  const f = ownFile.files[0]; if (!f) return;
+  if (ownUrl) URL.revokeObjectURL(ownUrl);
+  ownUrl = URL.createObjectURL(f);
+  track.src = ownUrl;
+  track.addEventListener('loadedmetadata', () => setMode('file'), { once: true });
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (!ac) return;
+  if (document.hidden) { ac.suspend(); track.pause(); }
+  else if (H.playing) { ac.resume(); if (mode === 'file') track.play().catch(() => {}); }
+});
+
+setInterval(() => {
+  const T = H.T, playing = H.playing, wall = performance.now() / 1000;
+  const expected = lastT + (wasPlaying ? wall - lastWall : 0);
+  const jumped = Math.abs(T - expected) > .45;
+  if (ac && !document.hidden) {
+    if (playing !== wasPlaying) {
+      if (playing) { ac.resume(); if (mode === 'file') track.play().catch(() => {}); }
+      else { ac.suspend(); track.pause(); }
+    }
+    if (mode === 'file') {
+      if (jumped && track.duration) track.currentTime = T % track.duration;
+    } else if (playing || jumped) {
+      if (jumped) reset(T);
+      if (playing && ac.state === 'running') schedule(T);
+    }
+  }
+  lastT = T; lastWall = wall; wasPlaying = playing;
+}, 50);
+})();
+</script>
+</body>
+</html>

@@ -1,17 +1,9 @@
-# Maanbasis v4 — Ruimtestation
+# Maanbasis — Ruimtestation
 
 Een klein 3D-spel: een kale planetoïde waar je met een vrachtschip aanmeert en
 een ruimtestation opbouwt. Je draait eromheen, zoomt in en uit, en houdt het
 station draaiende. Gemaakt met HTML, CSS en JS; de enige afhankelijkheid is
 [three.js](https://threejs.org) (r128, van een CDN).
-
-v4 voegt v2 en v3 samen:
-
-- uit **v2** het ruimtestation op een planetoïde, met de aarde aan de hemel,
-  zuurstof- en waterfabrieken, en een dockingstation waar vrachtschepen
-  vertrekken en weer aanmeren;
-- uit **v3** de aankomst: je begint niet met een kant-en-klaar station, maar met
-  een vrachtschip dat op het dock neerkomt en het bouwmateriaal meebrengt.
 
 ## Starten
 
@@ -69,10 +61,10 @@ robots, de stand van de planetoïde en de knoppen in de bovenbalk. `Laden`
 opent zo'n bestand weer — of sleep het gewoon op het venster. Een bestand laden
 tijdens het aanmeren kan ook: de intro stopt dan meteen.
 
-Saves uit v2 werken nog; die gelden als "vracht al gelost". Krediet uit oudere
+Oudere saves van het ruimtestation werken nog; die gelden als "vracht al gelost". Krediet uit oudere
 saves wordt bij het laden evenveel regoliet, bemanning wordt robots, woonmodules
-worden robotwerkplaatsen en kweekkassen vallen weg. Saves uit v1 en v3
-(`.maanbasis.json`) horen bij de maanversie en worden niet geopend.
+worden robotwerkplaatsen en kweekkassen vallen weg. Bestanden
+op `.maanbasis.json` worden niet geopend.
 
 ## Het spel
 

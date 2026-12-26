@@ -2,8 +2,6 @@
 
 Een geanimeerde samenvatting van het artikel *The AI Revolution: The Road to Superintelligence* van Tim Urban (Wait But Why, januari 2015), inclusief het vervolg *Our Immortality or Extinction*. Het zijn 16 scènes van 12 seconden (3 minuten en 12 seconden in totaal). Alles wordt live getekend op een `<canvas>` en de muziek wordt live gemaakt met de Web Audio API. Er zijn geen afbeeldingen, frameworks of build-stap nodig.
 
-Opzet, vormgeving en bediening zijn hetzelfde als in het project `heelal`.
-
 ## Starten
 
 Open `ai-revolution-wait-but-why.html` in een browser. Een lokale webserver is niet nodig.
@@ -60,10 +58,7 @@ Standaard speelt een zelf gegenereerde synthesizerscore in de stijl van Vangelis
 - Een terugkerend thema klinkt zacht in *Waarom we het niet zien*, in majeur bij de optimisten en voluit in het slot.
 - Op de grote momenten zwelt een koperachtig akkoord aan en volgt een diepe klap: de tijdsprong, ASI, de top van de trap, de explosie, het struikeldraad en Turry.
 
-Wil je eigen muziek, dan kan dat op twee manieren:
-
-- Zet een bestand in `muziek/soundtrack.mp3`. Als dat bestand bestaat, wordt het automatisch gebruikt.
-- Kies een bestand met de muzieknoot-knop. Dat geldt alleen voor de huidige sessie.
+Wil je eigen muziek, kies dan een bestand met de muzieknoot-knop. Dat geldt alleen voor de huidige sessie.
 
 ## Bestanden
 

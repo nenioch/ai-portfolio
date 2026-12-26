@@ -255,7 +255,7 @@ function craters(x, y, z) {
 const BIOMES = ["Oceaan", "Tropisch regenwoud", "Savanne", "Woestijn", "Steppe", "Mediterraan", "Grasland", "Loofbos", "Taiga", "Toendra", "Poolijs", "Hooggebergte"];
 const B = { SEA: 0, JUNGLE: 1, SAVANNA: 2, DESERT: 3, STEPPE: 4, MED: 5, GRASS: 6, FOREST: 7, TAIGA: 8, TUNDRA: 9, ICE: 10, ALPS: 11 };
 
-// t = warmte (1 evenaar, 0 pool), m = vocht. Zelfde grenzen als in shaders.js
+// t = warmte (1 evenaar, 0 pool), m = vocht. Zelfde grenzen als in de shaders
 function biomeOf(h, t, m) {
   if (h < 0) return B.SEA;
   if (t < .16) return h > 260 ? B.ALPS : B.ICE;
